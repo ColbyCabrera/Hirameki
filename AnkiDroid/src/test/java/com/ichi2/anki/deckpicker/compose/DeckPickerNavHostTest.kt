@@ -29,6 +29,7 @@ import com.ichi2.anki.navigation.CongratsScreen
 import com.ichi2.anki.navigation.ContributeScreen
 import com.ichi2.anki.navigation.DeckPickerScreen
 import com.ichi2.anki.navigation.HelpScreen
+import com.ichi2.anki.navigation.ManageNoteTypesDestination
 import com.ichi2.anki.navigation.Navigator
 import com.ichi2.anki.navigation.rememberNavigationState
 import com.ichi2.anki.navigation.toEntries
@@ -223,5 +224,20 @@ class DeckPickerNavHostTest : RobolectricTest() {
         composeTestRule.runOnIdle { harness.pressBack() }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText(settingsLabel).assertIsNotDisplayed()
+    }
+
+    @Test
+    fun openManageNoteTypesEffectNavigatesToInGraphRouteAndPopsBack() {
+        val harness = setNavHostContent()
+
+        composeTestRule.runOnIdle { harness.viewModel.openManageNoteTypes() }
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            harness.navigator.currentRoute == ManageNoteTypesDestination
+        }
+        composeTestRule.onNodeWithText(string(R.string.model_browser_label)).assertIsDisplayed()
+
+        composeTestRule.onNodeWithContentDescription(string(R.string.back)).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(DeckPickerScreen, harness.navigator.currentRoute)
     }
 }
