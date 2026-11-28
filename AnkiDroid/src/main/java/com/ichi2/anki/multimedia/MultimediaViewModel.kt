@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 class MultimediaViewModel : ViewModel() {
-    /** Errors or Warnings related to the edit fields that might occur when trying to save note */
+    /** The option chosen in [MultimediaBottomSheet]. Not replayed: only current collectors receive it. */
     val multimediaAction = MutableSharedFlow<MultimediaBottomSheet.MultimediaAction>()
 
     private var prevMultimediaPath: File? = null
