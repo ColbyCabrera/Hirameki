@@ -139,6 +139,9 @@ class NoteEditorActivity :
 
     private val mediaImports = mutableListOf<Job>()
 
+    /** The running save: Save and Ctrl+Enter are ignored while it runs, so a note can't be added twice. */
+    private var saveJob: Job? = null
+
     private var reloadRequired: Boolean
         get() = noteEditorViewModel.reloadRequired.value
         set(value) = noteEditorViewModel.setReloadRequired(value)
@@ -1170,8 +1173,8 @@ class NoteEditorActivity :
     }
 
     @VisibleForTesting
-    internal fun saveNoteWithSchemaConfirmation() {
-        launchCatchingTask {
+    internal fun saveNoteWithSchemaConfirmation() =
+        launchSave {
             try {
                 saveNote()
             } catch (e: ConfirmModSchemaException) {
@@ -1179,7 +1182,7 @@ class NoteEditorActivity :
                 val dialog = ConfirmationDialog()
                 dialog.setArgs(getString(R.string.full_sync_confirmation))
                 dialog.setConfirm {
-                    launchCatchingTask {
+                    launchSave {
                         withCol { modSchemaNoCheck() }
                         saveNote()
                     }
@@ -1187,6 +1190,13 @@ class NoteEditorActivity :
                 showDialogFragment(dialog)
             }
         }
+
+    private fun launchSave(save: suspend () -> Unit) {
+        if (saveJob?.isActive == true) {
+            Timber.i("Ignoring save: a save is already running")
+            return
+        }
+        saveJob = launchCatchingTask { save() }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
