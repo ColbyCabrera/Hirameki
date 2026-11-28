@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (c) 2009 Casey Link <unnamedrambler@gmail.com>
 // SPDX-FileCopyrightText: Copyright (c) 2012 Norbert Nagold <norbert.nagold@gmail.com>
+// SPDX-FileCopyrightText: 2026 David Allison <62114487+david-allison@users.noreply.github.com>
 
 @file:Suppress("DEPRECATION") // #3625 android.preference deprecation
 
@@ -377,23 +378,36 @@ class FilteredDeckOptions :
 
     @Suppress("deprecation") // Tracked as #5019 on GitHub
     private fun buildLists() {
-        val selectionOrderValues = CardSelectionOrder.entries - CardSelectionOrder.UNRECOGNIZED
+        // Retrievability orders need FSRS: hide them without it, and replace a saved one with RANDOM
+        val fsrsOnly =
+            if (col.config.get<Boolean>("fsrs") == true) {
+                emptySet()
+            } else {
+                setOf(CardSelectionOrder.RETRIEVABILITY_ASCENDING, CardSelectionOrder.RETRIEVABILITY_DESCENDING)
+            }
+        val selectionOrderValues = CardSelectionOrder.entries - CardSelectionOrder.UNRECOGNIZED - fsrsOnly
 
         val displayStrings = selectionOrderValues.map { it.toDisplayString(TR) }.toTypedArray()
         val values = selectionOrderValues.map { it.number.toString() }.toTypedArray()
 
+        fun savedOrder(
+            key: String,
+            default: CardSelectionOrder,
+        ): String =
+            pref.getString(key, default.number.toString())?.takeIf { it in values }
+                ?: CardSelectionOrder.RANDOM.number.toString()
+
         (findPreference("order") as ListPreference).apply {
             entries = displayStrings
             entryValues = values
-            value =
-                pref.getString("order", CardSelectionOrder.OLDEST_REVIEWED_FIRST.number.toString())
+            value = savedOrder("order", CardSelectionOrder.OLDEST_REVIEWED_FIRST)
         }
 
         (findPreference("order_2") as ListPreference).apply {
             entries = displayStrings
             entryValues = values
             if (pref.secondFilter) {
-                value = pref.getString("order_2", CardSelectionOrder.ADDED.number.toString())
+                value = savedOrder("order_2", CardSelectionOrder.ADDED)
             }
         }
     }
