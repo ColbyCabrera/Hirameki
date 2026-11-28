@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024 Sanjay Sargam <sargamsanjaykumar@gmail.com>
 // SPDX-FileCopyrightText: Copyright (c) 2025 Hari Srinivasan <harisrini21@gmail.com>
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 Colby Cabrera <colbycabrera.wd@gmail.com>
+// SPDX-FileCopyrightText: Copyright (c) 2026 Ashish Yadav <48384865+criticalAY@users.noreply.github.com>
 
 package com.ichi2.anki
 
@@ -126,6 +127,10 @@ class NoteEditorActivity :
         set(value) = noteEditorViewModel.setChanged(value)
 
     private var multimediaActionJob: Job? = null
+
+    @VisibleForTesting
+    internal var saveNoteJob: Job? = null
+        private set
 
     private var reloadRequired: Boolean
         get() = noteEditorViewModel.reloadRequired.value
@@ -1155,23 +1160,38 @@ class NoteEditorActivity :
         }
     }
 
-    private fun saveNoteWithSchemaConfirmation() {
-        launchCatchingTask {
-            try {
-                saveNote()
-            } catch (e: ConfirmModSchemaException) {
-                Timber.w(e, "Schema confirmation required before saving note")
-                val dialog = ConfirmationDialog()
-                dialog.setArgs(getString(R.string.full_sync_confirmation))
-                dialog.setConfirm {
-                    launchCatchingTask {
-                        withCol { modSchemaNoCheck() }
-                        saveNote()
-                    }
-                }
-                showDialogFragment(dialog)
-            }
+    @VisibleForTesting
+    internal fun saveNoteWithSchemaConfirmation() {
+        if (saveNoteJob?.isActive == true) {
+            Timber.i("NoteEditor:: ignoring save, a save is already running")
+            return
         }
+        saveNoteJob =
+            launchCatchingTask {
+                try {
+                    saveNote()
+                } catch (e: ConfirmModSchemaException) {
+                    Timber.w(e, "Schema confirmation required before saving note")
+                    val dialog = ConfirmationDialog()
+                    dialog.setArgs(getString(R.string.full_sync_confirmation))
+                    dialog.setConfirm {
+                        launchSaveAfterSchemaConfirmation()
+                    }
+                    showDialogFragment(dialog)
+                }
+            }
+    }
+
+    private fun launchSaveAfterSchemaConfirmation() {
+        if (saveNoteJob?.isActive == true) {
+            Timber.i("NoteEditor:: ignoring save, a save is already running")
+            return
+        }
+        saveNoteJob =
+            launchCatchingTask {
+                withCol { modSchemaNoCheck() }
+                saveNote()
+            }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
