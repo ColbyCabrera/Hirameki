@@ -446,4 +446,22 @@ class DeckPickerNavHostTest : RobolectricTest() {
         composeTestRule.waitForIdle()
         assertEquals(DeckPickerScreen, harness.navigator.currentRoute)
     }
+
+    @Test
+    fun deckPickerDialogsShowOverTabletCardBrowser() {
+        val harness =
+            setNavHostContent(
+                fragmented = { true },
+                topLevelRoutes = setOf(DeckPickerScreen, CardBrowserScreen),
+                cardBrowserViewModel = createTabletBrowserViewModel(),
+            )
+        composeTestRule.runOnIdle { harness.navigator.navigate(CardBrowserScreen) }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.runOnIdle { harness.viewModel.setShowNoSpaceLeftDialog(true) }
+        composeTestRule.waitForIdle()
+
+        assertEquals(CardBrowserScreen, harness.navigator.currentRoute)
+        composeTestRule.onNodeWithText(string(R.string.storage_full_title)).assertIsDisplayed()
+    }
 }
