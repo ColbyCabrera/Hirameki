@@ -107,6 +107,7 @@ class NoteTypeFieldEditorTest(
                         FieldOperationType.ADD_FIELD -> noteTypeFieldEditor.addField(fieldNameInput)
                         FieldOperationType.RENAME_FIELD ->
                             noteTypeFieldEditor.renameField(
+                                position = 0,
                                 fieldNameInput,
                             )
                     }
