@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024 Sanjay Sargam <sargamsanjaykumar@gmail.com>
 // SPDX-FileCopyrightText: Copyright (c) 2025 Hari Srinivasan <harisrini21@gmail.com>
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 Colby Cabrera <colbycabrera.wd@gmail.com>
+// SPDX-FileCopyrightText: Copyright (c) 2026 Ashish Yadav <48384865+criticalAY@users.noreply.github.com>
 
 package com.ichi2.anki
 
@@ -109,7 +110,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.util.function.Consumer
@@ -126,6 +129,8 @@ class NoteEditorActivity :
         set(value) = noteEditorViewModel.setChanged(value)
 
     private var multimediaActionJob: Job? = null
+
+    private val mediaImports = mutableListOf<Job>()
 
     private var reloadRequired: Boolean
         get() = noteEditorViewModel.reloadRequired.value
@@ -1099,6 +1104,7 @@ class NoteEditorActivity :
     @VisibleForTesting
     @NeedsTest("14664: 'first field must not be empty' no longer applies after saving the note")
     suspend fun saveNote() {
+        awaitMediaImports()
         addNoteErrorMessage = null
         when (val result = noteEditorViewModel.saveNote()) {
             is NoteFieldsCheckResult.Success -> {
@@ -1155,7 +1161,8 @@ class NoteEditorActivity :
         }
     }
 
-    private fun saveNoteWithSchemaConfirmation() {
+    @VisibleForTesting
+    internal fun saveNoteWithSchemaConfirmation() {
         launchCatchingTask {
             try {
                 saveNote()
@@ -1472,7 +1479,20 @@ class NoteEditorActivity :
         multimediaFragmentLauncher.launch(imageIntent)
     }
 
-    private fun handleMultimediaResult(extras: Bundle) {
+    private suspend fun awaitMediaImports() {
+        var pendingImports = mediaImports.filter { it.isActive }
+        if (pendingImports.isEmpty()) return
+        withProgress {
+            while (pendingImports.isNotEmpty()) {
+                pendingImports.joinAll()
+                pendingImports = mediaImports.filter { it.isActive }
+            }
+        }
+        mediaImports.removeAll { it.isCompleted }
+    }
+
+    @VisibleForTesting
+    internal fun handleMultimediaResult(extras: Bundle) {
         val index = extras.getInt(MULTIMEDIA_RESULT_FIELD_INDEX)
         val field = extras.getSerializableCompat<IField>(MULTIMEDIA_RESULT) ?: return
 
@@ -1485,48 +1505,56 @@ class NoteEditorActivity :
         index: Int,
         field: IField,
     ) {
-        lifecycleScope.launch {
-            val note = getCurrentMultimediaEditableNote()
-            note.setField(index, field)
+        mediaImports.removeAll { it.isCompleted }
+        mediaImports +=
+            launchCatchingTask {
+                val note = getCurrentMultimediaEditableNote()
+                note.setField(index, field)
 
-            withCol {
-                NoteService.importMediaToDirectory(this, field)
-            }
-
-            val formattedValue = field.formattedValue ?: ""
-
-            val currentState = noteEditorViewModel.noteEditorState.value
-            val fieldState = currentState.fields.find { it.index == index }
-
-            if (fieldState != null) {
-                if (field.type === EFieldType.TEXT) {
-                    noteEditorViewModel.updateFieldValue(
-                        index,
-                        TextFieldValue(text = formattedValue),
-                    )
-                } else {
-                    val currentValue = fieldState.value
-                    val start = currentValue.selection.start
-                    val end = currentValue.selection.end
-                    val newText =
-                        buildString {
-                            append(currentValue.text.substring(0, start))
-                            append(formattedValue)
-                            append(currentValue.text.substring(end))
-                        }
-                    val newCursor = start + formattedValue.length
-                    noteEditorViewModel.updateFieldValue(
-                        index,
-                        TextFieldValue(
-                            text = newText,
-                            selection = TextRange(newCursor),
-                        ),
-                    )
+                // Import field media before setting formattedValue so media paths
+                // reflect the checksum when names collide.
+                withContext(ioDispatcher) {
+                    withCol {
+                        NoteService.importMediaToDirectory(this, field)
+                    }
                 }
-            }
 
-            changed = true
-        }
+                val formattedValue = field.formattedValue ?: ""
+                // An empty media result must not replace selected text or mark the note changed.
+                if (field.type != EFieldType.TEXT && formattedValue.isEmpty()) return@launchCatchingTask
+
+                val currentState = noteEditorViewModel.noteEditorState.value
+                val fieldState = currentState.fields.find { it.index == index }
+
+                if (fieldState != null) {
+                    if (field.type === EFieldType.TEXT) {
+                        noteEditorViewModel.updateFieldValue(
+                            index,
+                            TextFieldValue(text = formattedValue),
+                        )
+                    } else {
+                        val currentValue = fieldState.value
+                        val start = currentValue.selection.start
+                        val end = currentValue.selection.end
+                        val newText =
+                            buildString {
+                                append(currentValue.text.substring(0, start))
+                                append(formattedValue)
+                                append(currentValue.text.substring(end))
+                            }
+                        val newCursor = start + formattedValue.length
+                        noteEditorViewModel.updateFieldValue(
+                            index,
+                            TextFieldValue(
+                                text = newText,
+                                selection = TextRange(newCursor),
+                            ),
+                        )
+                    }
+                }
+
+                changed = true
+            }
     }
 
     @VisibleForTesting
