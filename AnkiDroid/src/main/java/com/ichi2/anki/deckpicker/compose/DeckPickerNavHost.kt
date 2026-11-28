@@ -233,11 +233,8 @@ fun DeckPickerNavHost(
     val currentOnAddFilteredDeck by rememberUpdatedState(onAddFilteredDeck)
     val currentOnShowDialogFragment by rememberUpdatedState(onShowDialogFragment)
     val currentOnInvalidateOptionsMenu by rememberUpdatedState(onInvalidateOptionsMenu)
-    val currentOnLoginToAnkiWeb by rememberUpdatedState(onLoginToAnkiWeb)
-    val currentOnLocalNetworkPermissionRequest by rememberUpdatedState(onLocalNetworkPermissionRequest)
     val currentOnImport by rememberUpdatedState(onImport)
     val currentOnExport by rememberUpdatedState(onExport)
-    val currentOnFinish by rememberUpdatedState(onFinish)
 
     SetupFlows(
         viewModel = viewModel,
@@ -334,11 +331,8 @@ fun DeckPickerNavHost(
                     onAddNote = currentOnAddNote,
                     onAddSharedDeck = currentOnAddSharedDeck,
                     onAddFilteredDeck = currentOnAddFilteredDeck,
-                    onLoginToAnkiWeb = currentOnLoginToAnkiWeb,
-                    onLocalNetworkPermissionRequest = currentOnLocalNetworkPermissionRequest,
                     onImport = currentOnImport,
                     onExport = currentOnExport,
-                    onFinish = currentOnFinish,
                     onNavigationItemClick = handleNavigationItem,
                     onNavigateToManageNoteTypes = { currentNavigator.navigate(ManageNoteTypesDestination) },
                 )
@@ -408,44 +402,26 @@ fun DeckPickerNavHost(
             },
         )
     }
+
+    DeckPickerDialogs(
+        viewModel = viewModel,
+        onLoginToAnkiWeb = onLoginToAnkiWeb,
+        onLocalNetworkPermissionRequest = onLocalNetworkPermissionRequest,
+        onFinish = onFinish,
+    )
 }
 
 /**
- * Bridges deck picker state from [DeckPickerViewModel] into the drawer-based UI shell.
- *
- * This is the composition boundary where activity callbacks, navigator actions, dialog state, and
- * collected flows are translated into the simple state/action objects consumed by the screen layer.
+ * Deck picker dialogs, drawn above [NavDisplay] so they appear on every route, such as when the
+ * tablet card browser asks for a new filtered deck.
  */
 @Composable
-private fun DeckPickerMainContent(
+private fun DeckPickerDialogs(
     viewModel: DeckPickerViewModel,
-    snackbarHostState: SnackbarHostState,
-    fragmented: Boolean,
-    onAddNote: () -> Unit,
-    onAddSharedDeck: () -> Unit,
-    onAddFilteredDeck: () -> Unit,
     onLoginToAnkiWeb: () -> Unit,
     onLocalNetworkPermissionRequest: (ConflictResolution?) -> Unit,
-    onImport: () -> Unit,
-    onExport: () -> Unit,
     onFinish: () -> Unit,
-    onNavigationItemClick: (AppNavigationItem) -> Unit,
-    onNavigateToManageNoteTypes: () -> Unit,
 ) {
-    val coroutineScope = rememberCoroutineScope()
-
-    // Refresh deck counts when DeckPickerScreen returns to the foreground after in-graph routes
-    // (such as ManageNoteTypesRoute or tablet CardBrowser) that do not pause/resume the Activity.
-    LifecycleResumeEffect(viewModel) {
-        viewModel.updateDeckList()
-        onPauseOrDispose {}
-    }
-    val deckList by viewModel.flowOfDeckList.collectAsStateWithLifecycle(
-        initialValue = DeckPickerViewModel.FlattenedDeckList(emptyList(), false),
-    )
-    val isInInitialState by viewModel.flowOfDeckListInInitialState.collectAsStateWithLifecycle()
-    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
-    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     val syncDialogState by viewModel.syncDialogState.collectAsStateWithLifecycle()
     val showLoginToAnkiWebDialog by viewModel.showLoginToAnkiWebDialog.collectAsStateWithLifecycle()
     val showNetworkErrorDialog by viewModel.showNetworkErrorDialog.collectAsStateWithLifecycle()
@@ -565,7 +541,41 @@ private fun DeckPickerMainContent(
             },
         )
     }
+}
 
+/**
+ * Bridges deck picker state from [DeckPickerViewModel] into the drawer-based UI shell.
+ *
+ * This is the composition boundary where activity callbacks, navigator actions, and
+ * collected flows are translated into the simple state/action objects consumed by the screen layer.
+ */
+@Composable
+private fun DeckPickerMainContent(
+    viewModel: DeckPickerViewModel,
+    snackbarHostState: SnackbarHostState,
+    fragmented: Boolean,
+    onAddNote: () -> Unit,
+    onAddSharedDeck: () -> Unit,
+    onAddFilteredDeck: () -> Unit,
+    onImport: () -> Unit,
+    onExport: () -> Unit,
+    onNavigationItemClick: (AppNavigationItem) -> Unit,
+    onNavigateToManageNoteTypes: () -> Unit,
+) {
+    val coroutineScope = rememberCoroutineScope()
+
+    // Refresh deck counts when DeckPickerScreen returns to the foreground after in-graph routes
+    // (such as ManageNoteTypesRoute or tablet CardBrowser) that do not pause/resume the Activity.
+    LifecycleResumeEffect(viewModel) {
+        viewModel.updateDeckList()
+        onPauseOrDispose {}
+    }
+    val deckList by viewModel.flowOfDeckList.collectAsStateWithLifecycle(
+        initialValue = DeckPickerViewModel.FlattenedDeckList(emptyList(), false),
+    )
+    val isInInitialState by viewModel.flowOfDeckListInInitialState.collectAsStateWithLifecycle()
+    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     var searchQuery by remember { mutableStateOf("") }
     var requestSearchFocus by remember { mutableStateOf(false) }
     val studyOptionsData by viewModel.studyOptionsData.collectAsStateWithLifecycle()
