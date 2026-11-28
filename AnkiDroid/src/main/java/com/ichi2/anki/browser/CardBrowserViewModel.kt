@@ -43,6 +43,7 @@ import com.ichi2.anki.deckpicker.DeckPickerViewModel
 import com.ichi2.anki.dialogs.compose.DeckDialogType
 import com.ichi2.anki.dialogs.compose.TagsState
 import com.ichi2.anki.export.ExportDialogFragment.ExportType
+import com.ichi2.anki.ioDispatcher
 import com.ichi2.anki.launchCatchingIO
 import com.ichi2.anki.libanki.Card
 import com.ichi2.anki.libanki.CardId
@@ -88,6 +89,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.parcelize.Parcelize
 import net.ankiweb.rsdroid.BackendException
 import net.ankiweb.rsdroid.exceptions.BackendDeckIsFilteredException
@@ -1847,19 +1849,21 @@ class CardBrowserViewModel(
             }
         }
 
-    suspend fun queryPreviewIntentData(): PreviewIntentData {
-        val ids =
-            if (selectedRows.isNotEmpty()) {
-                queryAllSelectedCardIds()
-            } else if (cardsOrNotes == CARDS) {
-                queryAllCardIds()
-            } else {
-                queryOneCardIdPerNote()
-            }
-        val idsFile = IdsFile(cacheDir, ids)
-        val currentIndex = if (selectedRows.isNotEmpty()) 0 else indexOfFirstCheckedCard() ?: 0
-        return PreviewIntentData(currentIndex, idsFile)
-    }
+    suspend fun queryPreviewIntentData(): PreviewIntentData =
+        progressManager.withProgress {
+            val hasSelection = selectedRows.isNotEmpty()
+            val ids =
+                if (hasSelection) {
+                    queryAllSelectedCardIds()
+                } else if (cardsOrNotes == CARDS) {
+                    queryAllCardIds()
+                } else {
+                    queryOneCardIdPerNote()
+                }
+            val currentIndex = if (hasSelection) 0 else indexOfFirstCheckedCard() ?: 0
+            val idsFile = withContext(ioDispatcher) { IdsFile(cacheDir, ids) }
+            PreviewIntentData(currentIndex, idsFile)
+        }
 
     fun filterByTags(tags: Set<String>) {
         _selectedTags.value = tags

@@ -15,6 +15,7 @@ import com.ichi2.anki.libanki.CardId
 import com.ichi2.anki.model.CardsOrNotes
 import com.ichi2.anki.noteeditor.NoteEditorLauncher
 import com.ichi2.anki.previewer.PreviewerFragment
+import kotlinx.coroutines.Job
 import timber.log.Timber
 
 /**
@@ -28,6 +29,8 @@ class CardBrowserActionHandler(
     private val launchAddNote: (Intent) -> Unit,
     private val launchPreview: (Intent) -> Unit,
 ) {
+    private var previewJob: Job? = null
+
     fun openNoteEditorForCard(cardId: CardId) {
         val launcher = NoteEditorLauncher.EditCard(cardId, Direction.DEFAULT, false)
         launchEditCard(launcher.toIntent(activity))
@@ -172,21 +175,25 @@ class CardBrowserActionHandler(
         launchAddNote(launcher.toIntent(activity))
     }
 
-    fun onPreview() {
+    fun onPreview(): Job? {
         if (viewModel.rowCount == 0) {
             viewModel.emitSnackbarMessage(activity.getString(R.string.card_browser_no_cards_to_preview))
-            return
+            return null
         }
-        activity.launchCatchingTask {
-            val intentData = viewModel.queryPreviewIntentData()
-            val intent =
-                PreviewerFragment.getIntent(
-                    activity,
-                    intentData.idsFile,
-                    intentData.currentIndex,
-                )
-            launchPreview(intent)
-        }
+        if (previewJob?.isActive == true) return previewJob
+        val job =
+            activity.launchCatchingTask {
+                val intentData = viewModel.queryPreviewIntentData()
+                val intent =
+                    PreviewerFragment.getIntent(
+                        activity,
+                        intentData.idsFile,
+                        intentData.currentIndex,
+                    )
+                launchPreview(intent)
+            }
+        previewJob = job
+        return job
     }
 
     private fun ensureSelection(action: String): Boolean {
