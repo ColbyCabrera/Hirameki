@@ -90,7 +90,13 @@ private fun PredictiveBackContainer(content: @Composable () -> Unit) {
                     if (role != GestureRole.LEAVING || motion == null) return@graphicsLayer
                     val drag = PredictiveBackEasing.transform(motion.progress.coerceIn(0f, 1f))
                     val commit = motion.commit
-                    val direction = if (motion.swipeEdge == NavigationEvent.EDGE_RIGHT) -1f else 1f
+                    // A 3-button back preview has no edge, so the screen shrinks in place.
+                    val direction =
+                        when (motion.swipeEdge) {
+                            NavigationEvent.EDGE_LEFT -> 1f
+                            NavigationEvent.EDGE_RIGHT -> -1f
+                            else -> 0f
+                        }
                     val maxShift = (size.width / 20f - edgeMarginPx).coerceAtLeast(0f)
 
                     scaleX = lerp(1f, MIN_SCALE, drag)
