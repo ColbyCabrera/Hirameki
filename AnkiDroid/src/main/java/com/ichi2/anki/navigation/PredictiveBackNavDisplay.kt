@@ -171,11 +171,15 @@ private fun rememberPredictiveBackMotion(isBackEnabled: Boolean): PredictiveBack
     val forwarder = remember(motion, navDisplayInput, scope) { PredictiveBackForwarder(motion, navDisplayInput, scope) }
 
     SideEffect { forwarder.isBackEnabled = isBackEnabled }
+    // Disposed in reverse order, so the forwarder can still deliver an interrupted release.
+    DisposableEffect(navDisplayDispatcher) { onDispose { navDisplayDispatcher.dispose() } }
     DisposableEffect(dispatcher, forwarder) {
         dispatcher.addHandler(forwarder)
-        onDispose { forwarder.remove() }
+        onDispose {
+            forwarder.remove()
+            forwarder.finishReleaseNow()
+        }
     }
-    DisposableEffect(navDisplayDispatcher) { onDispose { navDisplayDispatcher.dispose() } }
     return motion
 }
 
@@ -253,7 +257,7 @@ private class PredictiveBackForwarder(
     }
 
     /** Ends a running release animation immediately. Returns whether it popped the back stack. */
-    private fun finishReleaseNow(): Boolean {
+    fun finishReleaseNow(): Boolean {
         val running = release ?: return false
         running.job.cancel()
         finishRelease(running)
