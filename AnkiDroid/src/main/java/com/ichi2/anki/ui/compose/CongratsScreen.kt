@@ -27,13 +27,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -43,6 +43,7 @@ import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
 import com.ichi2.anki.ui.compose.theme.RobotoMono
 import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun CongratsScreen(
@@ -132,7 +133,7 @@ fun CongratsScreen(
 
                     LaunchedEffect(timeUntilNextDay) {
                         while (remainingTime > 0) {
-                            delay(1000)
+                            delay(1000.milliseconds)
                             remainingTime = (remainingTime - 1000).coerceAtLeast(0L)
                         }
                     }
@@ -160,7 +161,7 @@ fun CongratsScreen(
                         Text(
                             text =
                                 "%02d:%02d:%02d".format(
-                                    Locale.current.platformLocale,
+                                    LocalLocale.current.platformLocale,
                                     hours,
                                     minutes,
                                     seconds,
