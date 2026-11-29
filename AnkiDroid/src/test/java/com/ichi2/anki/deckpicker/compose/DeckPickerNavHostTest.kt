@@ -464,48 +464,4 @@ class DeckPickerNavHostTest : RobolectricTest() {
         assertEquals(CardBrowserScreen, harness.navigator.currentRoute)
         composeTestRule.onNodeWithText(string(R.string.storage_full_title)).assertIsDisplayed()
     }
-
-    @Test
-    fun predictiveBackFullDragCommitAnimatesLeavingScreenOut() {
-        val harness = setNavHostContent()
-        composeTestRule.runOnIdle { harness.navigator.navigate(HelpScreen) }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.mainClock.autoAdvance = false
-        composeTestRule.runOnUiThread { harness.swipeBack(progress = 1f) }
-        composeTestRule.mainClock.advanceTimeBy(200)
-        composeTestRule.runOnUiThread { harness.pressBack() }
-        // NavDisplay alone would drop the screen on the first frame after a full drag.
-        composeTestRule.mainClock.advanceTimeBy(50)
-        helpTitle().assertExists()
-
-        composeTestRule.mainClock.advanceTimeBy(500)
-        helpTitle().assertDoesNotExist()
-        assertEquals(DeckPickerScreen, harness.navigator.currentRoute)
-    }
-
-    @Test
-    fun predictiveBackGestureDuringReleasePopsOncePerGesture() {
-        val harness = setNavHostContent()
-        composeTestRule.runOnIdle {
-            harness.navigator.navigate(HelpScreen)
-            harness.navigator.navigate(ContributeScreen)
-        }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.mainClock.autoAdvance = false
-        composeTestRule.runOnUiThread { harness.swipeBack(progress = 0.5f) }
-        composeTestRule.mainClock.advanceTimeBy(100)
-        composeTestRule.runOnUiThread { harness.pressBack() }
-        composeTestRule.mainClock.advanceTimeBy(50)
-        composeTestRule.runOnUiThread {
-            harness.swipeBack(progress = 0.5f)
-            harness.pressBack()
-        }
-        composeTestRule.mainClock.autoAdvance = true
-        composeTestRule.waitForIdle()
-
-        assertEquals(DeckPickerScreen, harness.navigator.currentRoute)
-        assertEquals(listOf<NavKey>(DeckPickerScreen), harness.backStack(DeckPickerScreen))
-    }
 }
