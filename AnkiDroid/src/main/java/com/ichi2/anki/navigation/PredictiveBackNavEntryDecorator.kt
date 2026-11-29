@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -82,7 +83,7 @@ private fun PredictiveBackContainer(
     val geometry =
         remember(cornerRadiusPx, density, layoutDirection) {
             CardGeometry(
-                cornerRadiusPx = cornerRadiusPx,
+                shape = RoundedCornerShape(cornerRadiusPx),
                 edgeMarginPx = with(density) { EdgeMargin.toPx() },
                 startSide = if (layoutDirection == LayoutDirection.Ltr) -1f else 1f,
             )
@@ -113,7 +114,7 @@ private fun PredictiveBackContainer(
 }
 
 private class CardGeometry(
-    val cornerRadiusPx: Float,
+    val shape: Shape,
     val edgeMarginPx: Float,
     val startSide: Float,
 )
@@ -139,11 +140,11 @@ private fun GraphicsLayerScope.drawAsRevealedCard(
     motion: PredictiveBackMotion,
     geometry: CardGeometry,
 ) {
-    val held = 1f - motion.commitSpatial
+    val uncommitted = 1f - motion.commitSpatial
     scaleX = lerp(lerp(REVEALED_START_SCALE, REVEALED_HELD_SCALE, motion.drag), 1f, motion.commitSpatial)
     scaleY = scaleX
-    translationX = geometry.startSide * size.width * REVEALED_OFFSET * held
-    translationY = verticalFollow(motion, geometry) * held
+    translationX = geometry.startSide * size.width * REVEALED_OFFSET * uncommitted
+    translationY = verticalFollow(motion, geometry) * uncommitted
     clipToDisplayCorners(geometry)
 }
 
@@ -159,7 +160,7 @@ private fun GraphicsLayerScope.verticalFollow(
 }
 
 private fun GraphicsLayerScope.clipToDisplayCorners(geometry: CardGeometry) {
-    shape = RoundedCornerShape(geometry.cornerRadiusPx)
+    shape = geometry.shape
     clip = true
 }
 

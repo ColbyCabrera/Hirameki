@@ -398,8 +398,7 @@ fun DeckPickerNavHost(
             onBack = { navigator.goBack() },
             modifier = Modifier.weight(1f),
             transitionSpec = {
-                // Keep the underlying screen opaque so interrupting a push with predictive back
-                // never reveals a faded-out or blank background.
+                // The screen underneath stays opaque, so a back swipe mid-push never reveals a faded screen.
                 fadeIn(motionScheme.fastEffectsSpec()) togetherWith ExitTransition.KeepUntilTransitionsFinished
             },
             popTransitionSpec = {
