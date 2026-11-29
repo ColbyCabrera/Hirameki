@@ -81,6 +81,10 @@ extensions.configure<ApplicationExtension> {
         libs.versions.compileSdk
             .get()
             .toInt()
+    compileSdkMinor =
+        libs.versions.compileSdkMinor
+            .get()
+            .toInt()
 
     buildFeatures {
         buildConfig = true
