@@ -5,6 +5,7 @@ package com.ichi2.anki.navigation
 
 import android.view.RoundedCorner
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +26,8 @@ import androidx.compose.ui.util.lerp
 import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigationevent.NavigationEvent
+import kotlin.math.abs
+import kotlin.math.sign
 
 /**
  * Draws [PredictiveBackNavDisplay]'s gesture like the system's back animation between activities:
@@ -46,12 +49,14 @@ private const val REVEALED_HELD_SCALE = 0.8f
 private const val REVEALED_OFFSET = 0.24f
 private const val REVEAL_SCRIM_ALPHA = 0.2f
 private val EdgeMargin = 8.dp
-private val MaxVerticalShift = 24.dp
 private val FallbackCornerRadius = 28.dp
 private val PredictiveBackEasing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
 
 private val PredictiveBackMotion.drag: Float
     get() = PredictiveBackEasing.transform(progress.coerceIn(0f, 1f))
+
+private val PredictiveBackMotion.leavingScale: Float
+    get() = lerp(lerp(1f, HELD_SCALE, drag), COMMITTED_SCALE, commitSpatial)
 
 private val PredictiveBackMotion.revealScrimAlpha: Float
     get() = REVEAL_SCRIM_ALPHA * (1f - commitEffects)
@@ -79,7 +84,6 @@ private fun PredictiveBackContainer(
             CardGeometry(
                 cornerRadiusPx = cornerRadiusPx,
                 edgeMarginPx = with(density) { EdgeMargin.toPx() },
-                maxVerticalShiftPx = with(density) { MaxVerticalShift.toPx() },
                 startSide = if (layoutDirection == LayoutDirection.Ltr) -1f else 1f,
             )
         }
@@ -111,7 +115,6 @@ private fun PredictiveBackContainer(
 private class CardGeometry(
     val cornerRadiusPx: Float,
     val edgeMarginPx: Float,
-    val maxVerticalShiftPx: Float,
     val startSide: Float,
 )
 
@@ -124,7 +127,7 @@ private fun GraphicsLayerScope.drawAsLeavingCard(
     // Never slides over the revealed card on the start side; a swipe toward it only shrinks the card.
     val towardEnd = if (motion.awayFromEdge == -geometry.startSide) -geometry.startSide else 0f
 
-    scaleX = lerp(lerp(1f, HELD_SCALE, drag), COMMITTED_SCALE, motion.commitSpatial)
+    scaleX = motion.leavingScale
     scaleY = scaleX
     translationX = towardEnd * maxShiftX * drag
     translationY = verticalFollow(motion, geometry)
@@ -144,14 +147,15 @@ private fun GraphicsLayerScope.drawAsRevealedCard(
     clipToDisplayCorners(geometry)
 }
 
+/** Follows the thumb vertically, easing out as the leaving card nears the top or bottom edge. */
 private fun GraphicsLayerScope.verticalFollow(
     motion: PredictiveBackMotion,
     geometry: CardGeometry,
 ): Float {
     if (size.height <= 0f) return 0f
-    val room = size.height * (1f - HELD_SCALE) / 2f - geometry.edgeMarginPx
-    val maxShift = room.coerceIn(0f, geometry.maxVerticalShiftPx)
-    return maxShift * (motion.verticalDragPx / (size.height / 2f)).coerceIn(-1f, 1f) * motion.drag
+    val room = (size.height * (1f - motion.leavingScale) / 2f - geometry.edgeMarginPx).coerceAtLeast(0f)
+    val reach = (abs(motion.verticalDragPx) / (size.height / 2f)).coerceAtMost(1f)
+    return sign(motion.verticalDragPx) * room * LinearOutSlowInEasing.transform(reach)
 }
 
 private fun GraphicsLayerScope.clipToDisplayCorners(geometry: CardGeometry) {
