@@ -39,6 +39,7 @@ fun rememberPredictiveBackNavEntryDecorator(): NavEntryDecorator<NavKey> =
 
 private const val HELD_SCALE = 0.85f
 private const val COMMITTED_SCALE = 0.8f
+private const val REVEALED_START_SCALE = 0.9f
 private const val REVEALED_HELD_SCALE = 0.8f
 
 /** Share of the width the revealed card sits toward the start side, whichever edge is swiped. */
@@ -136,7 +137,7 @@ private fun GraphicsLayerScope.drawAsRevealedCard(
     geometry: CardGeometry,
 ) {
     val held = 1f - motion.commitSpatial
-    scaleX = lerp(lerp(1f, REVEALED_HELD_SCALE, motion.drag), 1f, motion.commitSpatial)
+    scaleX = lerp(lerp(REVEALED_START_SCALE, REVEALED_HELD_SCALE, motion.drag), 1f, motion.commitSpatial)
     scaleY = scaleX
     translationX = geometry.startSide * size.width * REVEALED_OFFSET * held
     translationY = verticalFollow(motion, geometry) * held
