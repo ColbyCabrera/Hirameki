@@ -7,9 +7,11 @@ import android.view.RoundedCorner
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -33,11 +35,14 @@ fun rememberPredictiveBackNavEntryDecorator(): NavEntryDecorator<NavKey> =
         NavEntryDecorator { entry -> PredictiveBackContainer(entry.contentKey) { entry.Content() } }
     }
 
-private const val HELD_SCALE = 0.9f
-private const val COMMITTED_SCALE = 0.84f
+private const val HELD_SCALE = 0.85f
+private const val COMMITTED_SCALE = 0.8f
 private const val REVEALED_HELD_SCALE = 0.8f
-private const val REVEALED_HELD_OFFSET = 0.16f
-private const val REVEAL_SCRIM_ALPHA = 0.38f
+
+// Share of the width the revealed card sits toward the swiped edge; it follows the thumb inward.
+private const val REVEALED_START_OFFSET = 0.4f
+private const val REVEALED_HELD_OFFSET = 0.24f
+private const val REVEAL_SCRIM_ALPHA = 0.2f
 private val EdgeMargin = 8.dp
 private val MaxVerticalShift = 24.dp
 private val FallbackCornerRadius = 28.dp
@@ -45,6 +50,9 @@ private val PredictiveBackEasing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
 
 private val PredictiveBackMotion.drag: Float
     get() = PredictiveBackEasing.transform(progress.coerceIn(0f, 1f))
+
+private val PredictiveBackMotion.revealScrimAlpha: Float
+    get() = REVEAL_SCRIM_ALPHA * drag * (1f - commitEffects)
 
 private val PredictiveBackMotion.awayFromEdge: Float
     get() =
@@ -60,6 +68,7 @@ private fun PredictiveBackContainer(
     content: @Composable () -> Unit,
 ) {
     val motion = LocalPredictiveBackMotion.current ?: return content()
+    val gestureBackground = MaterialTheme.colorScheme.surface
     val cornerRadiusPx = displayCornerRadiusPx()
     val density = LocalDensity.current
     val edgeMarginPx = with(density) { EdgeMargin.toPx() }
@@ -68,7 +77,12 @@ private fun PredictiveBackContainer(
     Box(
         modifier =
             Modifier
-                .graphicsLayer {
+                .drawBehind {
+                    if (entryKey in motion.revealedKeys) {
+                        drawRect(gestureBackground)
+                        drawRect(Color.Black, alpha = motion.revealScrimAlpha)
+                    }
+                }.graphicsLayer {
                     when (entryKey) {
                         in motion.poppedKeys -> alpha = 0f
                         in motion.leavingKeys ->
@@ -77,9 +91,7 @@ private fun PredictiveBackContainer(
                     }
                 }.drawWithContent {
                     drawContent()
-                    if (entryKey in motion.revealedKeys) {
-                        drawRect(Color.Black, alpha = REVEAL_SCRIM_ALPHA * motion.drag * (1f - motion.commitEffects))
-                    }
+                    if (entryKey in motion.revealedKeys) drawRect(Color.Black, alpha = motion.revealScrimAlpha)
                 },
         propagateMinConstraints = true,
     ) {
@@ -111,11 +123,13 @@ private fun GraphicsLayerScope.drawAsRevealedCard(
     motion: PredictiveBackMotion,
     cornerRadiusPx: Float,
 ) {
-    val held = motion.drag * (1f - motion.commitSpatial)
-    scaleX = lerp(1f, REVEALED_HELD_SCALE, held)
+    val drag = motion.drag
+    val commit = motion.commitSpatial
+    val towardEdge = lerp(lerp(REVEALED_START_OFFSET, REVEALED_HELD_OFFSET, drag), 0f, commit)
+    scaleX = lerp(lerp(1f, REVEALED_HELD_SCALE, drag), 1f, commit)
     scaleY = scaleX
-    translationX = -motion.awayFromEdge * size.width * REVEALED_HELD_OFFSET * held
-    shape = RoundedCornerShape(cornerRadiusPx * held)
+    translationX = -motion.awayFromEdge * size.width * towardEdge
+    shape = RoundedCornerShape(cornerRadiusPx * drag * (1f - commit))
     clip = true
 }
 
