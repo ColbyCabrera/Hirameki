@@ -56,7 +56,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.flowWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
-import androidx.navigation3.ui.NavDisplay
 import com.ichi2.anki.CardBrowser
 import com.ichi2.anki.ConflictResolution
 import com.ichi2.anki.R
@@ -83,8 +82,8 @@ import com.ichi2.anki.navigation.DeckPickerScreen
 import com.ichi2.anki.navigation.HelpScreen
 import com.ichi2.anki.navigation.ManageNoteTypesDestination
 import com.ichi2.anki.navigation.Navigator
+import com.ichi2.anki.navigation.PredictiveBackNavDisplay
 import com.ichi2.anki.navigation.StatisticsDestination
-import com.ichi2.anki.navigation.systemPredictivePopTransitionSpec
 import com.ichi2.anki.navigation.toEntries
 import com.ichi2.anki.notetype.compose.ManageNoteTypesRoute
 import com.ichi2.anki.pages.StatisticsScreen
@@ -391,7 +390,7 @@ fun DeckPickerNavHost(
                 onNavigate = handleNavigationItem,
             )
         }
-        NavDisplay(
+        PredictiveBackNavDisplay(
             entries = navigator.state.toEntries(entryProvider),
             onBack = { navigator.goBack() },
             modifier = Modifier.weight(1f),
@@ -401,7 +400,6 @@ fun DeckPickerNavHost(
             popTransitionSpec = {
                 fadeIn() togetherWith fadeOut()
             },
-            predictivePopTransitionSpec = systemPredictivePopTransitionSpec(),
         )
     }
 

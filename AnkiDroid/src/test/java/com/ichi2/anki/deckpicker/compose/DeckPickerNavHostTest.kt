@@ -464,4 +464,56 @@ class DeckPickerNavHostTest : RobolectricTest() {
         assertEquals(CardBrowserScreen, harness.navigator.currentRoute)
         composeTestRule.onNodeWithText(string(R.string.storage_full_title)).assertIsDisplayed()
     }
+
+    @Test
+    fun predictiveBackFullDragCommitAnimatesLeavingScreenOut() =
+        assertCommitAnimatesLeavingScreenOut(releaseProgress = 1f, heldMillis = 200)
+
+    @Test
+    fun predictiveBackFlickCommitAnimatesLeavingScreenOut() = assertCommitAnimatesLeavingScreenOut(releaseProgress = 0.05f, heldMillis = 0)
+
+    private fun assertCommitAnimatesLeavingScreenOut(
+        releaseProgress: Float,
+        heldMillis: Long,
+    ) {
+        val harness = setNavHostContent()
+        composeTestRule.runOnIdle { harness.navigator.navigate(HelpScreen) }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.runOnUiThread { harness.swipeBack(progress = releaseProgress) }
+        composeTestRule.mainClock.advanceTimeBy(heldMillis)
+        composeTestRule.runOnUiThread { harness.pressBack() }
+        composeTestRule.mainClock.advanceTimeBy(100)
+        helpTitle().assertExists()
+
+        composeTestRule.mainClock.advanceTimeBy(500)
+        helpTitle().assertDoesNotExist()
+        assertEquals(DeckPickerScreen, harness.navigator.currentRoute)
+    }
+
+    @Test
+    fun predictiveBackGestureDuringReleasePopsOncePerGesture() {
+        val harness = setNavHostContent()
+        composeTestRule.runOnIdle {
+            harness.navigator.navigate(HelpScreen)
+            harness.navigator.navigate(ContributeScreen)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.runOnUiThread { harness.swipeBack(progress = 0.5f) }
+        composeTestRule.mainClock.advanceTimeBy(100)
+        composeTestRule.runOnUiThread { harness.pressBack() }
+        composeTestRule.mainClock.advanceTimeBy(50)
+        composeTestRule.runOnUiThread {
+            harness.swipeBack(progress = 0.5f)
+            harness.pressBack()
+        }
+        composeTestRule.mainClock.autoAdvance = true
+        composeTestRule.waitForIdle()
+
+        assertEquals(DeckPickerScreen, harness.navigator.currentRoute)
+        assertEquals(listOf<NavKey>(DeckPickerScreen), harness.backStack(DeckPickerScreen))
+    }
 }
