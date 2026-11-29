@@ -4,6 +4,8 @@
 package com.ichi2.anki.deckpicker.compose
 
 import android.content.Intent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -377,6 +379,7 @@ fun DeckPickerNavHost(
             }
         }
 
+    val motionScheme = MaterialTheme.motionScheme
     // Keep NavDisplay in a stable Row slot across fragmented toggles so resizing does not reset
     // entry decorators or in-flight transitions.
     Row(modifier = Modifier.fillMaxSize()) {
@@ -395,10 +398,12 @@ fun DeckPickerNavHost(
             onBack = { navigator.goBack() },
             modifier = Modifier.weight(1f),
             transitionSpec = {
-                fadeIn() togetherWith fadeOut()
+                // Keep the underlying screen opaque so interrupting a push with predictive back
+                // never reveals a faded-out or blank background.
+                fadeIn(motionScheme.fastEffectsSpec()) togetherWith ExitTransition.KeepUntilTransitionsFinished
             },
             popTransitionSpec = {
-                fadeIn() togetherWith fadeOut()
+                EnterTransition.None togetherWith fadeOut(motionScheme.fastEffectsSpec())
             },
         )
     }

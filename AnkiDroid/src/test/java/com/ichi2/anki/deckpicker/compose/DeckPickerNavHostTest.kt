@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -513,6 +514,30 @@ class DeckPickerNavHostTest : RobolectricTest() {
         composeTestRule.mainClock.autoAdvance = true
         composeTestRule.waitForIdle()
 
+        assertEquals(DeckPickerScreen, harness.navigator.currentRoute)
+        assertEquals(listOf<NavKey>(DeckPickerScreen), harness.backStack(DeckPickerScreen))
+    }
+
+    @Test
+    fun predictiveBackImmediatelyAfterCongratsPushKeepsDeckPickerVisible() {
+        val harness = setNavHostContent()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.runOnUiThread {
+            harness.navigator.navigate(CongratsScreen(deckId = 1L))
+            Snapshot.sendApplyNotifications()
+        }
+        // Advance just enough for CongratsScreen to compose while its push fade is still running.
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.mainClock.advanceTimeBy(16)
+        composeTestRule.runOnUiThread { harness.swipeBack(progress = 0.4f) }
+        composeTestRule.mainClock.advanceTimeBy(32)
+        composeTestRule.runOnUiThread { harness.pressBack() }
+        composeTestRule.mainClock.advanceTimeBy(500)
+
+        composeTestRule.mainClock.autoAdvance = true
+        composeTestRule.waitForIdle()
         assertEquals(DeckPickerScreen, harness.navigator.currentRoute)
         assertEquals(listOf<NavKey>(DeckPickerScreen), harness.backStack(DeckPickerScreen))
     }

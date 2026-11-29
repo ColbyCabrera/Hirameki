@@ -8,8 +8,10 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -42,16 +44,19 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * A [NavDisplay] whose predictive back gesture finishes like the system's: once the finger lifts,
- * the leaving screen springs away (or back) before the pop reaches the back stack.
+ * A [NavDisplay] whose predictive back gesture matches the system cross-activity animation:
+ * while held, the leaving screen shrinks into a rounded card over the dimmed screen beneath;
+ * when released, Material springs finish the commit (receding and fading in place) or snap the
+ * card back on cancel before the pop reaches the back stack.
  *
- * NavDisplay alone ends a committed gesture over the share of its transition left at release, so
- * a full drag removes the leaving screen in a single frame. Here NavDisplay listens to a private
- * dispatcher that only hears "completed" or "cancelled" once [rememberPredictiveBackNavEntryDecorator]
- * has finished drawing the release.
+ * NavDisplay alone ends a committed gesture over only the remaining fraction of its single
+ * seekable transition (so releasing near progress 1 removes the leaving screen in one frame).
+ * Here NavDisplay listens to a private dispatcher that hears "completed" or "cancelled" once
+ * [rememberPredictiveBackNavEntryDecorator] finishes animating the release.
  */
 @Composable
 fun <T : Any> PredictiveBackNavDisplay(
@@ -68,7 +73,19 @@ fun <T : Any> PredictiveBackNavDisplay(
             onBack = onBack,
         )
     val navigationEventState = rememberNavigationEventState(sceneState)
-    val motion = rememberPredictiveBackMotion(isBackEnabled = sceneState.currentScene.previousEntries.isNotEmpty())
+    val currentKeys = sceneState.currentScene.entries.mapTo(HashSet()) { it.contentKey }
+    val previousKeys =
+        sceneState.previousScenes
+            .lastOrNull()
+            ?.entries
+            ?.mapTo(HashSet()) { it.contentKey }
+            .orEmpty()
+    val motion =
+        rememberPredictiveBackMotion(
+            isBackEnabled = sceneState.previousScenes.isNotEmpty(),
+            currentKeys = currentKeys,
+            previousKeys = previousKeys,
+        )
 
     CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides motion.navDisplayDispatcherOwner) {
         NavigationBackHandler(sceneState, navigationEventState, onBackCompleted = onBack)
@@ -80,7 +97,7 @@ fun <T : Any> PredictiveBackNavDisplay(
             modifier = modifier,
             transitionSpec = transitionSpec,
             popTransitionSpec = popTransitionSpec,
-            // The decorator draws the gesture, so NavDisplay only keeps the leaving screen composed.
+            // The decorator draws the gesture, so NavDisplay only keeps both scenes composed.
             predictivePopTransitionSpec = {
                 ContentTransform(EnterTransition.None, ExitTransition.KeepUntilTransitionsFinished)
             },
@@ -90,74 +107,188 @@ fun <T : Any> PredictiveBackNavDisplay(
 
 internal val LocalPredictiveBackMotion = staticCompositionLocalOf<PredictiveBackMotion?> { null }
 
-/** The predictive back gesture as drawn: the drag, then the release animation that follows it. */
+/**
+ * Shared state for an active Nav3 predictive back gesture.
+ *
+ * Roles are identified explicitly by entry [NavEntry.contentKey] (captured from `sceneState` when
+ * the gesture begins), never inferred from `AnimatedContent`'s `EnterExitState`. That guarantees an
+ * interrupted push transition can never misclassify the revealed screen as leaving.
+ */
 @Stable
 internal class PredictiveBackMotion(
     val navDisplayDispatcherOwner: NavigationEventDispatcherOwner,
 ) {
-    /** From the gesture starting until NavDisplay hears whether it completed. */
-    var isActive by mutableStateOf(false)
+    /** Entry keys for the screen currently being swiped away (held or animating release). */
+    var leavingKeys by mutableStateOf<Set<Any>>(emptySet())
         private set
+
+    /** Entry keys for the screen revealed underneath during the gesture. */
+    var revealedKeys by mutableStateOf<Set<Any>>(emptySet())
+        private set
+
+    /**
+     * Entry keys that have finished their commit exit animation and are waiting for NavDisplay to
+     * unmount them after the pop. Keeps them at alpha = 0 so they never flash back for a frame.
+     */
+    var poppedKeys by mutableStateOf<Set<Any>>(emptySet())
+        private set
+
     var swipeEdge by mutableIntStateOf(NavigationEvent.EDGE_LEFT)
         private set
 
-    /** Gesture progress, sprung back to 0 when the gesture is cancelled. */
+    /** Gesture progress during drag, sprung back to 0 when cancelled. */
     var progress by mutableFloatStateOf(0f)
         private set
 
-    /** 0 to 1 as a committed gesture carries the leaving screen away. */
-    var commit by mutableFloatStateOf(0f)
+    /** Vertical drag offset in pixels from the starting touch point, sprung back to 0 on cancel. */
+    var verticalDeltaPx by mutableFloatStateOf(0f)
         private set
 
-    /** Progress per second, so a flick leaves at the speed it was thrown. */
+    /** 0 to 1 spatial spring progress on commit (gentle in-place scale recede and corner rounding). */
+    var commitSpatial by mutableFloatStateOf(0f)
+        private set
+
+    /** 0 to 1 effects spring progress on commit (crisp alpha fade and scrim lift). */
+    var commitEffects by mutableFloatStateOf(0f)
+        private set
+
+    /** Progress per second, so a quick flick finishes snappily with release momentum. */
     private var velocity = 0f
+    private var startTouchY = 0f
     private var lastFrameTimeMillis = 0L
 
-    fun start(event: NavigationEvent) {
-        isActive = true
+    fun start(
+        event: NavigationEvent,
+        leavingKeys: Set<Any>,
+        revealedKeys: Set<Any>,
+    ) {
+        this.leavingKeys = leavingKeys
+        this.revealedKeys = revealedKeys
+        poppedKeys = poppedKeys - leavingKeys - revealedKeys
         swipeEdge = event.swipeEdge
         progress = event.progress
-        commit = 0f
+        startTouchY = event.touchY
+        verticalDeltaPx = 0f
+        commitSpatial = 0f
+        commitEffects = 0f
         velocity = 0f
         lastFrameTimeMillis = event.frameTimeMillis
     }
 
     fun update(event: NavigationEvent) {
         val elapsedMillis = event.frameTimeMillis - lastFrameTimeMillis
-        if (elapsedMillis > 0) velocity = (event.progress - progress) * 1000f / elapsedMillis
+        if (elapsedMillis > 0) {
+            velocity = (event.progress - progress) * 1000f / elapsedMillis
+        }
         progress = event.progress
+        if (startTouchY > 0f && event.touchY > 0f) {
+            verticalDeltaPx = event.touchY - startTouchY
+        }
         lastFrameTimeMillis = event.frameTimeMillis
     }
 
-    suspend fun animateCommit() {
-        Animatable(commit).animateTo(1f, releaseSpring, initialVelocity = velocity.coerceIn(0f, MAX_RELEASE_VELOCITY)) {
-            commit = value
+    suspend fun animateCommit(
+        spatialSpec: FiniteAnimationSpec<Float>,
+        effectsSpec: FiniteAnimationSpec<Float>,
+    ) {
+        val releaseVelocity = velocity.coerceIn(0f, MAX_RELEASE_VELOCITY)
+        coroutineScope {
+            launch {
+                Animatable(commitSpatial).animateTo(
+                    targetValue = 1f,
+                    animationSpec = spatialSpec,
+                    initialVelocity = releaseVelocity,
+                ) {
+                    commitSpatial = value
+                }
+            }
+            launch {
+                Animatable(commitEffects).animateTo(
+                    targetValue = 1f,
+                    animationSpec = effectsSpec,
+                    initialVelocity = releaseVelocity,
+                ) {
+                    commitEffects = value
+                }
+            }
         }
     }
 
-    suspend fun animateCancel() {
-        Animatable(progress).animateTo(0f, releaseSpring, initialVelocity = velocity.coerceIn(-MAX_RELEASE_VELOCITY, 0f)) {
-            progress = value
+    suspend fun animateCancel(spatialSpec: FiniteAnimationSpec<Float>) {
+        val releaseVelocity = velocity.coerceIn(-MAX_RELEASE_VELOCITY, 0f)
+        coroutineScope {
+            launch {
+                Animatable(progress).animateTo(
+                    targetValue = 0f,
+                    animationSpec = spatialSpec,
+                    initialVelocity = releaseVelocity,
+                ) {
+                    progress = value
+                }
+            }
+            if (verticalDeltaPx != 0f) {
+                launch {
+                    Animatable(verticalDeltaPx).animateTo(
+                        targetValue = 0f,
+                        animationSpec = spatialSpec,
+                    ) {
+                        verticalDeltaPx = value
+                    }
+                }
+            }
         }
     }
 
-    fun finish() {
-        isActive = false
+    fun completeCommit() {
+        poppedKeys = poppedKeys + leavingKeys
+        resetActiveGesture()
+    }
+
+    fun completeCancel() {
+        resetActiveGesture()
+    }
+
+    fun onEntryDisposed(key: Any) {
+        if (key in poppedKeys) {
+            poppedKeys = poppedKeys - key
+        }
+    }
+
+    fun clearPoppedIfCurrent(currentKeys: Set<Any>) {
+        if (poppedKeys.isNotEmpty() && poppedKeys.any { it in currentKeys }) {
+            poppedKeys = poppedKeys - currentKeys
+        }
+    }
+
+    private fun resetActiveGesture() {
+        leavingKeys = emptySet()
+        revealedKeys = emptySet()
+        progress = 0f
+        verticalDeltaPx = 0f
+        commitSpatial = 0f
+        commitEffects = 0f
+        velocity = 0f
+        startTouchY = 0f
     }
 
     private companion object {
         const val MAX_RELEASE_VELOCITY = 8f
-        val releaseSpring = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
     }
 }
 
 @Composable
-private fun rememberPredictiveBackMotion(isBackEnabled: Boolean): PredictiveBackMotion {
+private fun rememberPredictiveBackMotion(
+    isBackEnabled: Boolean,
+    currentKeys: Set<Any>,
+    previousKeys: Set<Any>,
+): PredictiveBackMotion {
     val dispatcher =
         checkNotNull(LocalNavigationEventDispatcherOwner.current) {
             "No NavigationEventDispatcher was provided via LocalNavigationEventDispatcherOwner"
         }.navigationEventDispatcher
     val scope = rememberCoroutineScope()
+    val motionScheme = MaterialTheme.motionScheme
+    val commitEffectsSpec = remember(motionScheme) { motionScheme.defaultEffectsSpec<Float>() }
     val navDisplayDispatcher = remember { NavigationEventDispatcher() }
     val navDisplayInput = remember(navDisplayDispatcher) { DirectNavigationEventInput().also(navDisplayDispatcher::addInput) }
     val motion =
@@ -168,9 +299,17 @@ private fun rememberPredictiveBackMotion(isBackEnabled: Boolean): PredictiveBack
                 },
             )
         }
-    val forwarder = remember(motion, navDisplayInput, scope) { PredictiveBackForwarder(motion, navDisplayInput, scope) }
+    val forwarder =
+        remember(motion, navDisplayInput, scope) {
+            PredictiveBackForwarder(motion, navDisplayInput, scope)
+        }
 
-    SideEffect { forwarder.isBackEnabled = isBackEnabled }
+    SideEffect {
+        forwarder.isBackEnabled = isBackEnabled
+        forwarder.updateSceneKeys(currentKeys = currentKeys, previousKeys = previousKeys)
+        forwarder.commitEffectsSpec = commitEffectsSpec
+        motion.clearPoppedIfCurrent(currentKeys)
+    }
     // Disposed in reverse order, so the forwarder can still deliver an interrupted release.
     DisposableEffect(navDisplayDispatcher) { onDispose { navDisplayDispatcher.dispose() } }
     DisposableEffect(dispatcher, forwarder) {
@@ -192,6 +331,11 @@ private class PredictiveBackForwarder(
     private val navDisplayInput: DirectNavigationEventInput,
     private val scope: CoroutineScope,
 ) : NavigationEventHandler<NavigationEventInfo>(NavigationEventInfo.None, isBackEnabled = false, isForwardEnabled = false) {
+    private var currentKeys: Set<Any> = emptySet()
+    private var previousKeys: Set<Any> = emptySet()
+    var commitEffectsSpec: FiniteAnimationSpec<Float> =
+        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = COMMIT_EFFECTS_FALLBACK_STIFFNESS)
+
     private var isForwardingGesture = false
 
     /** Set while a gesture runs that started before an earlier pop reached NavDisplay. */
@@ -203,6 +347,27 @@ private class PredictiveBackForwarder(
         val job: Job,
     )
 
+    fun updateSceneKeys(
+        currentKeys: Set<Any>,
+        previousKeys: Set<Any>,
+    ) {
+        val sceneChangedExternally = this.currentKeys.isNotEmpty() && this.currentKeys != currentKeys
+        this.currentKeys = currentKeys
+        this.previousKeys = previousKeys
+        if (sceneChangedExternally && (isForwardingGesture || release != null)) {
+            abortGesture()
+        }
+    }
+
+    private fun abortGesture() {
+        release?.job?.cancel()
+        release = null
+        isForwardingGesture = false
+        isGestureDeferred = false
+        motion.completeCancel()
+        navDisplayInput.backCancelled()
+    }
+
     override fun onBackStarted(event: NavigationEvent) {
         if (finishReleaseNow()) {
             // NavDisplay has not recomposed with the popped back stack yet, so this gesture
@@ -211,7 +376,7 @@ private class PredictiveBackForwarder(
             return
         }
         isForwardingGesture = true
-        motion.start(event)
+        motion.start(event = event, leavingKeys = currentKeys, revealedKeys = previousKeys)
         navDisplayInput.backStarted(event)
     }
 
@@ -247,9 +412,14 @@ private class PredictiveBackForwarder(
     }
 
     private fun startRelease(committed: Boolean) {
+        val effectsSpec = commitEffectsSpec
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
-                if (committed) motion.animateCommit() else motion.animateCancel()
+                if (committed) {
+                    motion.animateCommit(spatialSpec = CommitSpatialSpec, effectsSpec = effectsSpec)
+                } else {
+                    motion.animateCancel(spatialSpec = CancelSpatialSpec)
+                }
                 release?.let(::finishRelease)
             }
         release = Release(committed, job)
@@ -266,7 +436,30 @@ private class PredictiveBackForwarder(
 
     private fun finishRelease(running: Release) {
         release = null
-        motion.finish()
-        if (running.committed) navDisplayInput.backCompleted() else navDisplayInput.backCancelled()
+        if (running.committed) {
+            motion.completeCommit()
+            navDisplayInput.backCompleted()
+        } else {
+            motion.completeCancel()
+            navDisplayInput.backCancelled()
+        }
+    }
+
+    private companion object {
+        const val COMMIT_EFFECTS_FALLBACK_STIFFNESS = 1600f
+
+        /** Critically-damped spatial spring aligned with the commit fade (~175ms), zero overshoot. */
+        val CommitSpatialSpec =
+            spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 1400f,
+            )
+
+        /** Snappy critically-damped spring back to full-screen rest on cancel (~235ms). */
+        val CancelSpatialSpec =
+            spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 800f,
+            )
     }
 }
