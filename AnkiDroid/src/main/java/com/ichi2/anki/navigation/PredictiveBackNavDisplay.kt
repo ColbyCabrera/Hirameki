@@ -8,7 +8,9 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.animateTo
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
@@ -26,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.NavigationBackHandler
 import androidx.navigation3.scene.Scene
@@ -81,11 +84,12 @@ fun <T : Any> PredictiveBackNavDisplay(
     CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides motion.navDisplayDispatcherOwner) {
         NavigationBackHandler(sceneState, navigationEventState, onBackCompleted = onBack)
     }
+    val gestureBackground = MaterialTheme.colorScheme.surfaceContainerLowest
     CompositionLocalProvider(LocalPredictiveBackMotion provides motion) {
         NavDisplay(
             sceneState = sceneState,
             navigationEventState = navigationEventState,
-            modifier = modifier,
+            modifier = modifier.drawBehind { if (motion.revealedKeys.isNotEmpty()) drawRect(gestureBackground) },
             transitionSpec = transitionSpec,
             popTransitionSpec = popTransitionSpec,
             predictivePopTransitionSpec = {
@@ -142,12 +146,14 @@ internal class PredictiveBackMotion(
         verticalDragPx = event.touchY - startTouchY
     }
 
-    /** Ends once the screen has faded out, even if its spatial spring is still settling. */
+    /** Ends once the screen beneath reaches full size, cutting off any overshoot of the spatial spring. */
     suspend fun animateCommit(motionScheme: MotionScheme) {
         coroutineScope {
-            val spatial = launch { animate(0f, 1f, motionScheme.defaultSpatialSpec()) { commitSpatial = it } }
-            animate(0f, 1f, motionScheme.defaultEffectsSpec()) { commitEffects = it }
-            spatial.cancel()
+            launch { animate(0f, 1f, motionScheme.defaultEffectsSpec()) { commitEffects = it } }
+            AnimationState(0f).animateTo(1f, motionScheme.defaultSpatialSpec()) {
+                commitSpatial = value.coerceAtMost(1f)
+                if (value >= 1f) cancelAnimation()
+            }
         }
     }
 

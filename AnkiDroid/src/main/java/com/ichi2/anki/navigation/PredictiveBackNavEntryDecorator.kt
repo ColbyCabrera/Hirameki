@@ -24,7 +24,8 @@ import androidx.navigationevent.NavigationEvent
 
 /**
  * Draws [PredictiveBackNavDisplay]'s gesture like the system's back animation between activities:
- * the leaving screen shrinks into a card with the display's corner radius over a dimmed screen.
+ * the leaving screen shrinks into a card over a smaller, dimmed card of the screen beneath, which
+ * grows back to full screen when the gesture commits.
  */
 @Composable
 fun rememberPredictiveBackNavEntryDecorator(): NavEntryDecorator<NavKey> =
@@ -34,6 +35,8 @@ fun rememberPredictiveBackNavEntryDecorator(): NavEntryDecorator<NavKey> =
 
 private const val HELD_SCALE = 0.9f
 private const val COMMITTED_SCALE = 0.84f
+private const val REVEALED_HELD_SCALE = 0.8f
+private const val REVEALED_HELD_OFFSET = 0.16f
 private const val REVEAL_SCRIM_ALPHA = 0.38f
 private val EdgeMargin = 8.dp
 private val MaxVerticalShift = 24.dp
@@ -42,6 +45,14 @@ private val PredictiveBackEasing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
 
 private val PredictiveBackMotion.drag: Float
     get() = PredictiveBackEasing.transform(progress.coerceIn(0f, 1f))
+
+private val PredictiveBackMotion.awayFromEdge: Float
+    get() =
+        when (swipeEdge) {
+            NavigationEvent.EDGE_LEFT -> 1f
+            NavigationEvent.EDGE_RIGHT -> -1f
+            else -> 0f
+        }
 
 @Composable
 private fun PredictiveBackContainer(
@@ -62,6 +73,7 @@ private fun PredictiveBackContainer(
                         in motion.poppedKeys -> alpha = 0f
                         in motion.leavingKeys ->
                             drawAsLeavingCard(motion, cornerRadiusPx, edgeMarginPx, maxVerticalShiftPx)
+                        in motion.revealedKeys -> drawAsRevealedCard(motion, cornerRadiusPx)
                     }
                 }.drawWithContent {
                     drawContent()
@@ -82,22 +94,28 @@ private fun GraphicsLayerScope.drawAsLeavingCard(
     maxVerticalShiftPx: Float,
 ) {
     val drag = motion.drag
-    val awayFromEdge =
-        when (motion.swipeEdge) {
-            NavigationEvent.EDGE_LEFT -> 1f
-            NavigationEvent.EDGE_RIGHT -> -1f
-            else -> 0f
-        }
     val maxShiftX = (size.width * (1f - HELD_SCALE) / 2f - edgeMarginPx).coerceAtLeast(0f)
     val maxShiftY = (size.height * (1f - HELD_SCALE) / 2f - edgeMarginPx).coerceIn(0f, maxVerticalShiftPx)
     val verticalFraction = if (size.height > 0f) (motion.verticalDragPx / (size.height / 2f)).coerceIn(-1f, 1f) else 0f
 
     scaleX = lerp(lerp(1f, HELD_SCALE, drag), COMMITTED_SCALE, motion.commitSpatial)
     scaleY = scaleX
-    translationX = awayFromEdge * maxShiftX * drag
+    translationX = motion.awayFromEdge * maxShiftX * drag
     translationY = maxShiftY * verticalFraction * drag
     alpha = 1f - motion.commitEffects
     shape = RoundedCornerShape(cornerRadiusPx * maxOf(drag, motion.commitSpatial))
+    clip = true
+}
+
+private fun GraphicsLayerScope.drawAsRevealedCard(
+    motion: PredictiveBackMotion,
+    cornerRadiusPx: Float,
+) {
+    val held = motion.drag * (1f - motion.commitSpatial)
+    scaleX = lerp(1f, REVEALED_HELD_SCALE, held)
+    scaleY = scaleX
+    translationX = -motion.awayFromEdge * size.width * REVEALED_HELD_OFFSET * held
+    shape = RoundedCornerShape(cornerRadiusPx * held)
     clip = true
 }
 
