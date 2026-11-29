@@ -41,9 +41,10 @@ private const val HELD_SCALE = 0.85f
 private const val COMMITTED_SCALE = 0.8f
 private const val REVEALED_HELD_SCALE = 0.8f
 
-// Share of the width the revealed card sits toward the start side, whichever edge is swiped.
-private const val REVEALED_START_OFFSET = 0.4f
+// Share of the width the revealed card sits toward the start side once fully dragged. It travels
+// there with the thumb, from either side.
 private const val REVEALED_HELD_OFFSET = 0.24f
+private const val REVEALED_TRAVEL = 0.16f
 private const val REVEAL_SCRIM_ALPHA = 0.2f
 private val EdgeMargin = 8.dp
 private val MaxVerticalShift = 24.dp
@@ -54,7 +55,7 @@ private val PredictiveBackMotion.drag: Float
     get() = PredictiveBackEasing.transform(progress.coerceIn(0f, 1f))
 
 private val PredictiveBackMotion.revealScrimAlpha: Float
-    get() = REVEAL_SCRIM_ALPHA * drag * (1f - commitEffects)
+    get() = REVEAL_SCRIM_ALPHA * (1f - commitEffects)
 
 private val PredictiveBackMotion.awayFromEdge: Float
     get() =
@@ -89,7 +90,7 @@ private fun PredictiveBackContainer(
                     when (entryKey) {
                         in motion.poppedKeys -> alpha = 0f
                         in motion.leavingKeys ->
-                            drawAsLeavingCard(motion, cornerRadiusPx, edgeMarginPx, maxVerticalShiftPx)
+                            drawAsLeavingCard(motion, cornerRadiusPx, edgeMarginPx, maxVerticalShiftPx, startSide)
                         in motion.revealedKeys -> drawAsRevealedCard(motion, cornerRadiusPx, startSide)
                     }
                 }.drawWithContent {
@@ -107,6 +108,7 @@ private fun GraphicsLayerScope.drawAsLeavingCard(
     cornerRadiusPx: Float,
     edgeMarginPx: Float,
     maxVerticalShiftPx: Float,
+    startSide: Float,
 ) {
     val drag = motion.drag
     val maxShiftX = (size.width * (1f - HELD_SCALE) / 2f - edgeMarginPx).coerceAtLeast(0f)
@@ -115,7 +117,9 @@ private fun GraphicsLayerScope.drawAsLeavingCard(
 
     scaleX = lerp(lerp(1f, HELD_SCALE, drag), COMMITTED_SCALE, motion.commitSpatial)
     scaleY = scaleX
-    translationX = motion.awayFromEdge * maxShiftX * drag
+    // Never slides over the revealed card on the start side; a swipe toward it only shrinks the card.
+    val towardEnd = if (motion.awayFromEdge == -startSide) -startSide else 0f
+    translationX = towardEnd * maxShiftX * drag
     translationY = maxShiftY * verticalFraction * drag
     alpha = 1f - motion.commitEffects
     shape = RoundedCornerShape(cornerRadiusPx * maxOf(drag, motion.commitSpatial))
@@ -129,7 +133,8 @@ private fun GraphicsLayerScope.drawAsRevealedCard(
 ) {
     val drag = motion.drag
     val commit = motion.commitSpatial
-    val towardStart = lerp(lerp(REVEALED_START_OFFSET, REVEALED_HELD_OFFSET, drag), 0f, commit)
+    val offsetAtStart = REVEALED_HELD_OFFSET - motion.awayFromEdge * startSide * REVEALED_TRAVEL
+    val towardStart = lerp(lerp(offsetAtStart, REVEALED_HELD_OFFSET, drag), 0f, commit)
     scaleX = lerp(lerp(1f, REVEALED_HELD_SCALE, drag), 1f, commit)
     scaleY = scaleX
     translationX = startSide * size.width * towardStart
