@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.NavigationBackHandler
 import androidx.navigation3.scene.Scene
@@ -84,12 +83,11 @@ fun <T : Any> PredictiveBackNavDisplay(
     CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides motion.navDisplayDispatcherOwner) {
         NavigationBackHandler(sceneState, navigationEventState, onBackCompleted = onBack)
     }
-    val gestureBackground = MaterialTheme.colorScheme.surfaceContainerLowest
     CompositionLocalProvider(LocalPredictiveBackMotion provides motion) {
         NavDisplay(
             sceneState = sceneState,
             navigationEventState = navigationEventState,
-            modifier = modifier.drawBehind { if (motion.revealedKeys.isNotEmpty()) drawRect(gestureBackground) },
+            modifier = modifier,
             transitionSpec = transitionSpec,
             popTransitionSpec = popTransitionSpec,
             predictivePopTransitionSpec = {
