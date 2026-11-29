@@ -37,8 +37,8 @@ fun rememberPredictiveBackNavEntryDecorator(): NavEntryDecorator<NavKey> =
         NavEntryDecorator { entry -> PredictiveBackContainer(entry.contentKey) { entry.Content() } }
     }
 
-internal const val MIN_DRAG_SCALE = 0.9f
-internal const val COMMIT_TARGET_SCALE = 0.84f
+private const val MIN_DRAG_SCALE = 0.9f
+private const val COMMIT_TARGET_SCALE = 0.84f
 
 // Dims the screen being revealed so the leaving screen's rounded edges stand out on dark themes.
 private const val REVEAL_SCRIM_ALPHA = 0.38f
