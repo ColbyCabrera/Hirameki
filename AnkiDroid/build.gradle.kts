@@ -584,7 +584,7 @@ dependencies {
     implementation(libs.commons.io)
     implementation(libs.mikehardy.google.analytics.java7)
     implementation(libs.okhttp)
-    implementation(libs.slf4j.timber)
+    implementation(libs.slf4j.api)
     implementation(libs.jakewharton.timber)
     implementation(libs.jsoup)
     implementation(libs.java.semver)
