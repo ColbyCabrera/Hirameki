@@ -7,9 +7,8 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationState
-import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateTo
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
@@ -136,6 +135,7 @@ internal class PredictiveBackMotion(
         this.revealedKeys = revealedKeys
         swipeEdge = event.swipeEdge
         progress = event.progress
+        verticalDragPx = 0f
         startTouchY = event.touchY
     }
 
@@ -147,7 +147,7 @@ internal class PredictiveBackMotion(
     /** Ends once the screen beneath reaches full size, cutting off any overshoot of the spatial spring. */
     suspend fun animateCommit(motionScheme: MotionScheme) {
         coroutineScope {
-            launch { animate(0f, 1f, motionScheme.defaultEffectsSpec()) { commitEffects = it } }
+            launch { animate(0f, 1f, animationSpec = motionScheme.defaultEffectsSpec()) { value, _ -> commitEffects = value } }
             AnimationState(0f).animateTo(1f, motionScheme.defaultSpatialSpec()) {
                 commitSpatial = value.coerceAtMost(1f)
                 if (value >= 1f) cancelAnimation()
@@ -155,19 +155,17 @@ internal class PredictiveBackMotion(
         }
     }
 
+    /** Ends when the screen first returns to rest, so the pixel-scale drag can't hold the release open. */
     suspend fun animateCancel(motionScheme: MotionScheme) {
-        coroutineScope {
-            launch { animate(progress, 0f, motionScheme.defaultSpatialSpec()) { progress = it } }
-            launch { animate(verticalDragPx, 0f, motionScheme.defaultSpatialSpec()) { verticalDragPx = it } }
+        val startProgress = progress
+        val startVerticalDragPx = verticalDragPx
+        AnimationState(1f).animateTo(0f, motionScheme.defaultSpatialSpec()) {
+            val remaining = value.coerceAtLeast(0f)
+            progress = startProgress * remaining
+            verticalDragPx = startVerticalDragPx * remaining
+            if (value <= 0f) cancelAnimation()
         }
     }
-
-    private suspend fun animate(
-        from: Float,
-        to: Float,
-        spec: FiniteAnimationSpec<Float>,
-        onFrame: (Float) -> Unit,
-    ) = Animatable(from).animateTo(to, spec) { onFrame(value) }
 
     fun finishCommit() {
         poppedKeys = leavingKeys
@@ -183,8 +181,8 @@ internal class PredictiveBackMotion(
         commitEffects = 0f
     }
 
-    fun showReenteredScreens(currentKeys: Set<Any>) {
-        if (poppedKeys.any { it in currentKeys }) poppedKeys = poppedKeys - currentKeys
+    fun showReenteredScreens(sceneKeys: Set<Any>) {
+        if (poppedKeys.any { it in sceneKeys }) poppedKeys = poppedKeys - sceneKeys
     }
 }
 
@@ -272,7 +270,7 @@ private class PredictiveBackForwarder(
         val sceneChanged = this.currentKeys.isNotEmpty() && this.currentKeys != currentKeys
         this.currentKeys = currentKeys
         this.previousKeys = previousKeys
-        motion.showReenteredScreens(currentKeys)
+        motion.showReenteredScreens(currentKeys + previousKeys)
         if (sceneChanged && (phase == Phase.Dragging || phase is Phase.Releasing)) abandonGesture()
     }
 
