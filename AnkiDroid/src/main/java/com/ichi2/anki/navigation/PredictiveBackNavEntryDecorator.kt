@@ -41,10 +41,8 @@ private const val HELD_SCALE = 0.85f
 private const val COMMITTED_SCALE = 0.8f
 private const val REVEALED_HELD_SCALE = 0.8f
 
-// Share of the width the revealed card sits toward the start side once fully dragged. It travels
-// there with the thumb, from either side.
-private const val REVEALED_HELD_OFFSET = 0.24f
-private const val REVEALED_TRAVEL = 0.16f
+/** Share of the width the revealed card sits toward the start side, whichever edge is swiped. */
+private const val REVEALED_OFFSET = 0.24f
 private const val REVEAL_SCRIM_ALPHA = 0.2f
 private val EdgeMargin = 8.dp
 private val MaxVerticalShift = 24.dp
@@ -74,9 +72,16 @@ private fun PredictiveBackContainer(
     val gestureBackground = MaterialTheme.colorScheme.surface
     val cornerRadiusPx = displayCornerRadiusPx()
     val density = LocalDensity.current
-    val startSide = if (LocalLayoutDirection.current == LayoutDirection.Ltr) -1f else 1f
-    val edgeMarginPx = with(density) { EdgeMargin.toPx() }
-    val maxVerticalShiftPx = with(density) { MaxVerticalShift.toPx() }
+    val layoutDirection = LocalLayoutDirection.current
+    val geometry =
+        remember(cornerRadiusPx, density, layoutDirection) {
+            CardGeometry(
+                cornerRadiusPx = cornerRadiusPx,
+                edgeMarginPx = with(density) { EdgeMargin.toPx() },
+                maxVerticalShiftPx = with(density) { MaxVerticalShift.toPx() },
+                startSide = if (layoutDirection == LayoutDirection.Ltr) -1f else 1f,
+            )
+        }
 
     Box(
         modifier =
@@ -89,9 +94,8 @@ private fun PredictiveBackContainer(
                 }.graphicsLayer {
                     when (entryKey) {
                         in motion.poppedKeys -> alpha = 0f
-                        in motion.leavingKeys ->
-                            drawAsLeavingCard(motion, cornerRadiusPx, edgeMarginPx, maxVerticalShiftPx, startSide)
-                        in motion.revealedKeys -> drawAsRevealedCard(motion, cornerRadiusPx, startSide)
+                        in motion.leavingKeys -> drawAsLeavingCard(motion, geometry)
+                        in motion.revealedKeys -> drawAsRevealedCard(motion, geometry)
                     }
                 }.drawWithContent {
                     drawContent()
@@ -103,42 +107,54 @@ private fun PredictiveBackContainer(
     }
 }
 
+private class CardGeometry(
+    val cornerRadiusPx: Float,
+    val edgeMarginPx: Float,
+    val maxVerticalShiftPx: Float,
+    val startSide: Float,
+)
+
 private fun GraphicsLayerScope.drawAsLeavingCard(
     motion: PredictiveBackMotion,
-    cornerRadiusPx: Float,
-    edgeMarginPx: Float,
-    maxVerticalShiftPx: Float,
-    startSide: Float,
+    geometry: CardGeometry,
 ) {
     val drag = motion.drag
-    val maxShiftX = (size.width * (1f - HELD_SCALE) / 2f - edgeMarginPx).coerceAtLeast(0f)
-    val maxShiftY = (size.height * (1f - HELD_SCALE) / 2f - edgeMarginPx).coerceIn(0f, maxVerticalShiftPx)
-    val verticalFraction = if (size.height > 0f) (motion.verticalDragPx / (size.height / 2f)).coerceIn(-1f, 1f) else 0f
+    val maxShiftX = (size.width * (1f - HELD_SCALE) / 2f - geometry.edgeMarginPx).coerceAtLeast(0f)
+    // Never slides over the revealed card on the start side; a swipe toward it only shrinks the card.
+    val towardEnd = if (motion.awayFromEdge == -geometry.startSide) -geometry.startSide else 0f
 
     scaleX = lerp(lerp(1f, HELD_SCALE, drag), COMMITTED_SCALE, motion.commitSpatial)
     scaleY = scaleX
-    // Never slides over the revealed card on the start side; a swipe toward it only shrinks the card.
-    val towardEnd = if (motion.awayFromEdge == -startSide) -startSide else 0f
     translationX = towardEnd * maxShiftX * drag
-    translationY = maxShiftY * verticalFraction * drag
+    translationY = verticalFollow(motion, geometry)
     alpha = 1f - motion.commitEffects
-    shape = RoundedCornerShape(cornerRadiusPx * maxOf(drag, motion.commitSpatial))
-    clip = true
+    clipToDisplayCorners(geometry)
 }
 
 private fun GraphicsLayerScope.drawAsRevealedCard(
     motion: PredictiveBackMotion,
-    cornerRadiusPx: Float,
-    startSide: Float,
+    geometry: CardGeometry,
 ) {
-    val drag = motion.drag
-    val commit = motion.commitSpatial
-    val offsetAtStart = REVEALED_HELD_OFFSET - motion.awayFromEdge * startSide * REVEALED_TRAVEL
-    val towardStart = lerp(lerp(offsetAtStart, REVEALED_HELD_OFFSET, drag), 0f, commit)
-    scaleX = lerp(lerp(1f, REVEALED_HELD_SCALE, drag), 1f, commit)
+    val held = 1f - motion.commitSpatial
+    scaleX = lerp(lerp(1f, REVEALED_HELD_SCALE, motion.drag), 1f, motion.commitSpatial)
     scaleY = scaleX
-    translationX = startSide * size.width * towardStart
-    shape = RoundedCornerShape(cornerRadiusPx * drag * (1f - commit))
+    translationX = geometry.startSide * size.width * REVEALED_OFFSET * held
+    translationY = verticalFollow(motion, geometry) * held
+    clipToDisplayCorners(geometry)
+}
+
+private fun GraphicsLayerScope.verticalFollow(
+    motion: PredictiveBackMotion,
+    geometry: CardGeometry,
+): Float {
+    if (size.height <= 0f) return 0f
+    val room = size.height * (1f - HELD_SCALE) / 2f - geometry.edgeMarginPx
+    val maxShift = room.coerceIn(0f, geometry.maxVerticalShiftPx)
+    return maxShift * (motion.verticalDragPx / (size.height / 2f)).coerceIn(-1f, 1f) * motion.drag
+}
+
+private fun GraphicsLayerScope.clipToDisplayCorners(geometry: CardGeometry) {
+    shape = RoundedCornerShape(geometry.cornerRadiusPx)
     clip = true
 }
 
