@@ -96,6 +96,7 @@ fun NavigationState.toEntries(entryProvider: (NavKey) -> NavEntry<NavKey>): Snap
                     listOf(
                         rememberSaveableStateHolderNavEntryDecorator<NavKey>(),
                         rememberViewModelStoreNavEntryDecorator(),
+                        rememberPredictiveBackNavEntryDecorator(),
                     )
                 rememberDecoratedNavEntries(
                     backStack = stack,

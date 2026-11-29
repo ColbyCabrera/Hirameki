@@ -84,6 +84,7 @@ import com.ichi2.anki.navigation.HelpScreen
 import com.ichi2.anki.navigation.ManageNoteTypesDestination
 import com.ichi2.anki.navigation.Navigator
 import com.ichi2.anki.navigation.StatisticsDestination
+import com.ichi2.anki.navigation.systemPredictivePopTransitionSpec
 import com.ichi2.anki.navigation.toEntries
 import com.ichi2.anki.notetype.compose.ManageNoteTypesRoute
 import com.ichi2.anki.pages.StatisticsScreen
@@ -400,6 +401,7 @@ fun DeckPickerNavHost(
             popTransitionSpec = {
                 fadeIn() togetherWith fadeOut()
             },
+            predictivePopTransitionSpec = systemPredictivePopTransitionSpec(),
         )
     }
 
