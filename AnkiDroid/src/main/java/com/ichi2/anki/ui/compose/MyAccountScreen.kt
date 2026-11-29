@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,6 +58,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -83,8 +86,6 @@ import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -187,15 +188,15 @@ fun MyAccountScreen(
                         )
 
                     false -> {
-                        var password by remember { mutableStateOf("") }
+                        // Not saveable: the password must not be persisted to the saved instance state
+                        val passwordState = remember { TextFieldState() }
                         LoggedOutContent(
                             modifier = Modifier.padding(padding),
                             email = state.email,
-                            password = password,
+                            passwordState = passwordState,
                             isLoading = state.isLoginLoading,
                             onEmailChanged = viewModel::onEmailChanged,
-                            onPasswordChanged = { password = it },
-                            onLoginClick = { onLoginClick(state.email, password) },
+                            onLoginClick = { onLoginClick(state.email, passwordState.text.toString()) },
                             onResetPasswordClick = onResetPasswordClick,
                             onSignUpClick = onSignUpClick,
                             onPrivacyPolicyClick = onPrivacyPolicyClick,
@@ -355,9 +356,7 @@ private fun SafeWebViewLayout.setUpRemoveAccountWebView(
                 request: WebResourceRequest?,
             ): Boolean {
                 val url = request?.url?.toString()
-                if (maybeRedirect(url)) return true
-
-                return !isUrlAllowed(url)
+                return maybeRedirect(url) || !isUrlAllowed(url)
             }
 
             override fun onPageFinished(
@@ -376,10 +375,9 @@ private fun SafeWebViewLayout.setUpRemoveAccountWebView(
 fun LoggedOutContent(
     modifier: Modifier = Modifier,
     email: String,
-    password: String,
+    passwordState: TextFieldState,
     isLoading: Boolean,
     onEmailChanged: (String) -> Unit,
-    onPasswordChanged: (String) -> Unit,
     onLoginClick: () -> Unit,
     onResetPasswordClick: () -> Unit,
     onSignUpClick: () -> Unit,
@@ -391,7 +389,7 @@ fun LoggedOutContent(
 ) {
     val passwordFocusRequester = remember { FocusRequester() }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    val isLoginEnabled = email.isNotEmpty() && password.isNotEmpty() && !isLoading
+    val isLoginEnabled = email.isNotEmpty() && passwordState.text.isNotEmpty() && !isLoading
     val infiniteTransition = rememberInfiniteTransition(label = "LogInIconRotation")
 
     val rotation by infiniteTransition.animateFloat(
@@ -495,9 +493,8 @@ fun LoggedOutContent(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = onPasswordChanged,
+                OutlinedSecureTextField(
+                    state = passwordState,
                     label = { Text(stringResource(R.string.password)) },
                     leadingIcon = {
                         Icon(
@@ -524,21 +521,19 @@ fun LoggedOutContent(
                             .fillMaxWidth()
                             .focusRequester(passwordFocusRequester)
                             .semantics { contentType = ContentType.Password },
-                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    textObfuscationMode =
+                        if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
                     keyboardOptions =
                         KeyboardOptions(
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done,
+                            autoCorrectEnabled = false,
                         ),
-                    keyboardActions =
-                        KeyboardActions(
-                            onDone = {
-                                if (isLoginEnabled) {
-                                    onLoginClick()
-                                }
-                            },
-                        ),
-                    singleLine = true,
+                    onKeyboardAction = {
+                        if (isLoginEnabled) {
+                            onLoginClick()
+                        }
+                    },
                     shape = MaterialTheme.shapes.small,
                 )
 
@@ -826,10 +821,9 @@ private fun LoggedOutContentPreview() {
         Surface(color = MaterialTheme.colorScheme.surface) {
             LoggedOutContent(
                 email = "test@example.com",
-                password = "password",
+                passwordState = remember { TextFieldState("password") },
                 isLoading = false,
                 onEmailChanged = {},
-                onPasswordChanged = {},
                 onLoginClick = {},
                 onResetPasswordClick = {},
                 onSignUpClick = {},
@@ -849,10 +843,9 @@ private fun LoggedOutContentLoadingPreview() {
         Surface(color = MaterialTheme.colorScheme.surface) {
             LoggedOutContent(
                 email = "test@example.com",
-                password = "password",
+                passwordState = remember { TextFieldState("password") },
                 isLoading = true,
                 onEmailChanged = {},
-                onPasswordChanged = {},
                 onLoginClick = {},
                 onResetPasswordClick = {},
                 onSignUpClick = {},
