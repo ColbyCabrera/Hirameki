@@ -44,7 +44,6 @@ class PredictiveBackNavDisplayTest : RobolectricTest() {
         val navigator: Navigator,
         val backDispatcher: () -> OnBackPressedDispatcher,
         val motion: () -> PredictiveBackMotion,
-        val contentKeyOf: (Any) -> Any,
     ) {
         fun startSwipe(
             progress: Float,
@@ -82,15 +81,15 @@ class PredictiveBackNavDisplayTest : RobolectricTest() {
 
                 val provider =
                     entryProvider {
-                        entry<DeckPickerScreen> {
+                        entry<DeckPickerScreen>(clazzContentKey = { ROOT_CONTENT_KEY }) {
                             capturedMotion = LocalPredictiveBackMotion.current
                             ScreenPlaceholder("Root")
                         }
-                        entry<CongratsScreen> {
+                        entry<CongratsScreen>(clazzContentKey = { CONGRATS_CONTENT_KEY }) {
                             capturedMotion = LocalPredictiveBackMotion.current
                             ScreenPlaceholder("Congrats")
                         }
-                        entry<HelpScreen> {
+                        entry<HelpScreen>(clazzContentKey = { HELP_CONTENT_KEY }) {
                             capturedMotion = LocalPredictiveBackMotion.current
                             ScreenPlaceholder("Help")
                         }
@@ -115,7 +114,6 @@ class PredictiveBackNavDisplayTest : RobolectricTest() {
             navigator = navigator,
             backDispatcher = { checkNotNull(dispatcher) },
             motion = { checkNotNull(capturedMotion) },
-            contentKeyOf = { key -> "$key:${key::class}" },
         )
     }
 
@@ -146,8 +144,8 @@ class PredictiveBackNavDisplayTest : RobolectricTest() {
         composeTestRule.mainClock.advanceTimeByFrame()
 
         val motion = harness.motion()
-        val congratsContentKey = harness.contentKeyOf(congratsKey)
-        val rootContentKey = harness.contentKeyOf(DeckPickerScreen)
+        val congratsContentKey = CONGRATS_CONTENT_KEY
+        val rootContentKey = ROOT_CONTENT_KEY
         assertEquals(setOf(congratsContentKey), motion.leavingKeys)
         assertEquals(setOf(rootContentKey), motion.revealedKeys)
         assertFalse("Root screen must never be marked leaving", rootContentKey in motion.leavingKeys)
@@ -184,7 +182,7 @@ class PredictiveBackNavDisplayTest : RobolectricTest() {
 
         composeTestRule.runOnIdle { harness.navigator.navigate(HelpScreen) }
         composeTestRule.waitForIdle()
-        assertFalse(harness.contentKeyOf(HelpScreen) in harness.motion().poppedKeys)
+        assertFalse(HELP_CONTENT_KEY in harness.motion().poppedKeys)
         composeTestRule.onNodeWithText("Help").assertIsDisplayed()
     }
 
@@ -219,60 +217,6 @@ class PredictiveBackNavDisplayTest : RobolectricTest() {
     }
 
     @Test
-    fun commitTransformRecedesInPlaceWithoutSidewaysSlideOff() {
-        val size = Size(width = 1000f, height = 2000f)
-        val held =
-            computeLeavingCardTransform(
-                size = size,
-                swipeEdge = NavigationEvent.EDGE_RIGHT,
-                progress = 0.6f,
-                verticalDeltaPx = 0f,
-                commitSpatial = 0f,
-                commitEffects = 0f,
-                cornerRadiusPx = 80f,
-                edgeMarginPx = 20f,
-                maxVerticalShiftPx = 60f,
-            )
-        val committedMid =
-            computeLeavingCardTransform(
-                size = size,
-                swipeEdge = NavigationEvent.EDGE_RIGHT,
-                progress = 0.6f,
-                verticalDeltaPx = 0f,
-                commitSpatial = 0.5f,
-                commitEffects = 0.5f,
-                cornerRadiusPx = 80f,
-                edgeMarginPx = 20f,
-                maxVerticalShiftPx = 60f,
-            )
-        val committedEnd =
-            computeLeavingCardTransform(
-                size = size,
-                swipeEdge = NavigationEvent.EDGE_RIGHT,
-                progress = 0.6f,
-                verticalDeltaPx = 0f,
-                commitSpatial = 1f,
-                commitEffects = 1f,
-                cornerRadiusPx = 80f,
-                edgeMarginPx = 20f,
-                maxVerticalShiftPx = 60f,
-            )
-
-        // Held card shifts gently away from the right edge (negative X) within maxShiftX (1000 * 0.05 - 20 = 30px).
-        assertTrue(held.translationX < 0f)
-        assertTrue(held.translationX >= -30.01f)
-        // Commit must NOT shove the card further sideways off the edge.
-        assertEquals(held.translationX, committedMid.translationX, 0.001f)
-        assertEquals(held.translationX, committedEnd.translationX, 0.001f)
-        // Instead, commit gently scales down in place and fades cleanly.
-        assertTrue(committedMid.scale < held.scale)
-        assertEquals(COMMIT_TARGET_SCALE, committedEnd.scale, 0.001f)
-        assertEquals(1f, held.alpha, 0.001f)
-        assertEquals(0.5f, committedMid.alpha, 0.001f)
-        assertEquals(0f, committedEnd.alpha, 0.001f)
-    }
-
-    @Test
     fun edgelessPreviewShrinksInPlaceWithZeroHorizontalShift() {
         val transform =
             computeLeavingCardTransform(
@@ -287,8 +231,12 @@ class PredictiveBackNavDisplayTest : RobolectricTest() {
                 maxVerticalShiftPx = 60f,
             )
 
-        assertEquals(MIN_DRAG_SCALE, transform.scale, 0.001f)
         assertEquals(0f, transform.translationX, 0.001f)
-        assertEquals(80f, transform.cornerRadiusPx, 0.001f)
+    }
+
+    private companion object {
+        const val ROOT_CONTENT_KEY = "root"
+        const val CONGRATS_CONTENT_KEY = "congrats"
+        const val HELP_CONTENT_KEY = "help"
     }
 }

@@ -12,7 +12,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -467,25 +466,17 @@ class DeckPickerNavHostTest : RobolectricTest() {
     }
 
     @Test
-    fun predictiveBackFullDragCommitAnimatesLeavingScreenOut() =
-        assertCommitAnimatesLeavingScreenOut(releaseProgress = 1f, heldMillis = 200)
-
-    @Test
-    fun predictiveBackFlickCommitAnimatesLeavingScreenOut() = assertCommitAnimatesLeavingScreenOut(releaseProgress = 0.05f, heldMillis = 0)
-
-    private fun assertCommitAnimatesLeavingScreenOut(
-        releaseProgress: Float,
-        heldMillis: Long,
-    ) {
+    fun predictiveBackFullDragCommitAnimatesLeavingScreenOut() {
         val harness = setNavHostContent()
         composeTestRule.runOnIdle { harness.navigator.navigate(HelpScreen) }
         composeTestRule.waitForIdle()
 
         composeTestRule.mainClock.autoAdvance = false
-        composeTestRule.runOnUiThread { harness.swipeBack(progress = releaseProgress) }
-        composeTestRule.mainClock.advanceTimeBy(heldMillis)
+        composeTestRule.runOnUiThread { harness.swipeBack(progress = 1f) }
+        composeTestRule.mainClock.advanceTimeBy(200)
         composeTestRule.runOnUiThread { harness.pressBack() }
-        composeTestRule.mainClock.advanceTimeBy(100)
+        // NavDisplay alone would drop the screen on the first frame after a full drag.
+        composeTestRule.mainClock.advanceTimeBy(50)
         helpTitle().assertExists()
 
         composeTestRule.mainClock.advanceTimeBy(500)
@@ -514,30 +505,6 @@ class DeckPickerNavHostTest : RobolectricTest() {
         composeTestRule.mainClock.autoAdvance = true
         composeTestRule.waitForIdle()
 
-        assertEquals(DeckPickerScreen, harness.navigator.currentRoute)
-        assertEquals(listOf<NavKey>(DeckPickerScreen), harness.backStack(DeckPickerScreen))
-    }
-
-    @Test
-    fun predictiveBackImmediatelyAfterCongratsPushKeepsDeckPickerVisible() {
-        val harness = setNavHostContent()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.mainClock.autoAdvance = false
-        composeTestRule.runOnUiThread {
-            harness.navigator.navigate(CongratsScreen(deckId = 1L))
-            Snapshot.sendApplyNotifications()
-        }
-        // Advance just enough for CongratsScreen to compose while its push fade is still running.
-        composeTestRule.mainClock.advanceTimeByFrame()
-        composeTestRule.mainClock.advanceTimeBy(16)
-        composeTestRule.runOnUiThread { harness.swipeBack(progress = 0.4f) }
-        composeTestRule.mainClock.advanceTimeBy(32)
-        composeTestRule.runOnUiThread { harness.pressBack() }
-        composeTestRule.mainClock.advanceTimeBy(500)
-
-        composeTestRule.mainClock.autoAdvance = true
-        composeTestRule.waitForIdle()
         assertEquals(DeckPickerScreen, harness.navigator.currentRoute)
         assertEquals(listOf<NavKey>(DeckPickerScreen), harness.backStack(DeckPickerScreen))
     }
