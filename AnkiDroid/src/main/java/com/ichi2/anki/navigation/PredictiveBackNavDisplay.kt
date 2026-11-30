@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.NavigationBackHandler
 import androidx.navigation3.scene.Scene
@@ -60,6 +61,7 @@ fun <T : Any> PredictiveBackNavDisplay(
     modifier: Modifier = Modifier,
     transitionSpec: AnimatedContentTransitionScope<Scene<T>>.() -> ContentTransform,
     popTransitionSpec: AnimatedContentTransitionScope<Scene<T>>.() -> ContentTransform,
+    style: PredictiveBackStyle = PredictiveBackStyle.Window,
 ) {
     val sceneState =
         rememberSceneState(
@@ -82,11 +84,11 @@ fun <T : Any> PredictiveBackNavDisplay(
     CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides motion.navDisplayDispatcherOwner) {
         NavigationBackHandler(sceneState, navigationEventState, onBackCompleted = onBack)
     }
-    CompositionLocalProvider(LocalPredictiveBackMotion provides motion) {
+    CompositionLocalProvider(LocalPredictiveBackMotion provides motion, LocalPredictiveBackStyle provides style) {
         NavDisplay(
             sceneState = sceneState,
             navigationEventState = navigationEventState,
-            modifier = modifier,
+            modifier = modifier.clipToBounds(),
             transitionSpec = transitionSpec,
             popTransitionSpec = popTransitionSpec,
             predictivePopTransitionSpec = {
@@ -97,6 +99,17 @@ fun <T : Any> PredictiveBackNavDisplay(
 }
 
 private fun Scene<*>.contentKeys(): Set<Any> = entries.mapTo(HashSet()) { it.contentKey }
+
+/** How [PredictiveBackNavDisplay] draws a back gesture. */
+enum class PredictiveBackStyle {
+    /** Like the system's animation between activities, for a display that fills the window. */
+    Window,
+
+    /** Shrinks only the leaving screen, for a display beside persistent chrome such as a navigation rail. */
+    Pane,
+}
+
+internal val LocalPredictiveBackStyle = staticCompositionLocalOf { PredictiveBackStyle.Window }
 
 internal val LocalPredictiveBackMotion = staticCompositionLocalOf<PredictiveBackMotion?> { null }
 
