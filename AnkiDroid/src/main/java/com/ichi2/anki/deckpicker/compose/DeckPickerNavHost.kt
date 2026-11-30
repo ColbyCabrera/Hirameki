@@ -85,6 +85,7 @@ import com.ichi2.anki.navigation.HelpScreen
 import com.ichi2.anki.navigation.ManageNoteTypesDestination
 import com.ichi2.anki.navigation.Navigator
 import com.ichi2.anki.navigation.PredictiveBackNavDisplay
+import com.ichi2.anki.navigation.PredictiveBackStyle
 import com.ichi2.anki.navigation.StatisticsDestination
 import com.ichi2.anki.navigation.toEntries
 import com.ichi2.anki.notetype.compose.ManageNoteTypesRoute
@@ -404,6 +405,7 @@ fun DeckPickerNavHost(
             popTransitionSpec = {
                 EnterTransition.None togetherWith fadeOut(motionScheme.fastEffectsSpec())
             },
+            style = if (fragmented) PredictiveBackStyle.Pane else PredictiveBackStyle.Window,
         )
     }
 
