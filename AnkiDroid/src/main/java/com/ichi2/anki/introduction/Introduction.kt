@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -86,6 +88,12 @@ private object IntroConstants {
     val WelcomeBannerOffsetY = (-66).dp
     const val WELCOME_BANNER_ROTATION = -10f
     val ActionBackgroundSize = 600.dp
+
+    /** Keeps the disclaimer cards readable instead of stretching across tablets and desktops. */
+    val DisclaimerMaxWidth = 600.dp
+
+    /** Keeps the action buttons inside the [ActionBackgroundSize] cookie on wide screens. */
+    val ActionsMaxWidth = 440.dp
 }
 
 @OptIn(ExperimentalAnimationApi::class)
@@ -185,6 +193,8 @@ private fun DisclaimerContent(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .wrapContentWidth()
+                .widthIn(max = IntroConstants.DisclaimerMaxWidth)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -351,6 +361,7 @@ private fun ActionContent(
         Column(
             modifier =
                 Modifier
+                    .widthIn(max = IntroConstants.ActionsMaxWidth)
                     .fillMaxWidth()
                     .padding(horizontal = 32.dp),
             verticalArrangement = Arrangement.Center,
