@@ -8,6 +8,7 @@ import org.hamcrest.MatcherAssert.assertThat
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.not
+import org.hamcrest.Matchers.startsWith
 import org.junit.Test
 
 class CardPageTest {
@@ -92,11 +93,42 @@ class CardPageTest {
 
         assertThat(css, not(containsString("font-size: 45.0px")))
         assertThat(css, containsString("padding-top: 36px"))
+        assertThat(css, containsString("padding-bottom: 80px;"))
+        assertThat(css.trimStart(), startsWith("@import "))
     }
 
     @Test
-    fun `disabled mode adds no css`() {
-        assertThat(style.copy(hiramekiCssMode = Prefs.HIRAMEKI_CSS_DISABLED).css(), equalTo(""))
+    fun `disabled mode emits only toolbar clearance padding`() {
+        assertThat(
+            style.copy(hiramekiCssMode = Prefs.HIRAMEKI_CSS_DISABLED).css(),
+            equalTo(
+                """
+                body.card {
+                    padding-bottom: 80px;
+                }
+                """.trimIndent(),
+            ),
+        )
+    }
+
+    @Test
+    fun `toolbar clearance padding is omitted when toolbar height is not positive`() {
+        assertThat(
+            style.copy(toolbarHeightPx = 0, hiramekiCssMode = Prefs.HIRAMEKI_CSS_DISABLED).css(),
+            equalTo(""),
+        )
+        assertThat(
+            style.copy(toolbarHeightPx = 0, hiramekiCssMode = Prefs.HIRAMEKI_CSS_ALL).css(),
+            not(containsString("padding-bottom:")),
+        )
+    }
+
+    @Test
+    fun `all mode keeps import first and includes toolbar clearance padding`() {
+        val css = style.css()
+
+        assertThat(css.trimStart(), startsWith("@import "))
+        assertThat(css, containsString("padding-bottom: 80px;"))
     }
 
     @Test

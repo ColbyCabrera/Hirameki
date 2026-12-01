@@ -53,9 +53,24 @@ data class CardPageStyle(
             """.trimIndent()
     }
 
-    fun css(): String {
-        if (hiramekiCssMode == Prefs.HIRAMEKI_CSS_DISABLED) return ""
+    /**
+     * Keeps the end of the card clear of the floating toolbar in every CSS mode, including
+     * [Prefs.HIRAMEKI_CSS_DISABLED], without adding Hirameki look-and-feel rules.
+     */
+    private fun toolbarClearanceCss(): String {
+        if (toolbarHeightPx <= 0) return ""
         return """
+            body.card {
+                padding-bottom: ${toolbarHeightPx}px;
+            }
+            """.trimIndent()
+    }
+
+    fun css(): String {
+        val clearance = toolbarClearanceCss()
+        if (hiramekiCssMode == Prefs.HIRAMEKI_CSS_DISABLED) return clearance
+        val theme =
+            """
             @import url('https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,100..900;1,100..900&display=swap');
             html {
                 color: ${onSurfaceColor}EF;
@@ -64,7 +79,6 @@ data class CardPageStyle(
                 text-align: center;
                 font-family: "Roboto", sans-serif;
                 text-wrap: pretty;
-                padding-bottom: ${toolbarHeightPx}px;
                 margin-left: 10px;
                 margin-right: 10px;
                 background-color: $surfaceColor;
@@ -159,5 +173,6 @@ data class CardPageStyle(
                 fill: currentColor;
             }
             """.trimIndent()
+        return if (clearance.isEmpty()) theme else "$theme\n$clearance"
     }
 }
