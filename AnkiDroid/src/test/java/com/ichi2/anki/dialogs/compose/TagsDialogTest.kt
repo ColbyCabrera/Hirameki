@@ -398,7 +398,7 @@ class TagsDialogTest : RobolectricTest() {
     }
 
     @Test
-    fun newlyAddedTagStaysSelectedWithoutDuplicateWhenBackendCanonicalizesOnRefresh() {
+    fun addedTagFollowsBackendCanonicalCasing() {
         var tagsState by mutableStateOf<TagsState>(TagsState.Loaded(listOf("Parent")))
         var confirmedTags = emptySet<String>()
 
@@ -414,11 +414,7 @@ class TagsDialogTest : RobolectricTest() {
                     showFilterByDeckToggle = true,
                     title = "Tags",
                     confirmButtonText = "OK",
-                    onAddTag = {
-                        // Mirror libanki's parent-casing canonicalization ("parent::child" -> "Parent::child").
-                        val current = (tagsState as TagsState.Loaded).tags
-                        tagsState = TagsState.Loaded((current + "Parent::child").sorted())
-                    },
+                    onAddTag = {},
                 )
             }
         }
@@ -426,7 +422,12 @@ class TagsDialogTest : RobolectricTest() {
         composeTestRule.onNode(hasSetTextAction()).performTextInput("parent::child")
         tagChip("parent::child").performClick()
 
-        // Only the canonical chip should exist, remaining visible under the deck filter and selected.
+        // Before the async refresh completes, the raw spelling is shown and selected.
+        tagChip("parent::child").assertIsDisplayed().assertIsSelected()
+
+        // Simulate an async backend refresh returning libanki's canonical parent casing.
+        tagsState = TagsState.Loaded(listOf("Parent", "Parent::child"))
+
         composeTestRule.onAllNodesWithText("parent::child", ignoreCase = true).assertCountEquals(1)
         tagChip("Parent::child").assertIsDisplayed().assertIsSelected()
 

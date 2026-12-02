@@ -96,16 +96,6 @@ private fun normalizeTag(tag: String): String {
         .lowercase(Locale.ROOT)
 }
 
-private fun isDuplicateTag(
-    tag: String,
-    normalizedExistingTags: Set<String>,
-    additionalTags: Set<String>,
-): Boolean {
-    val normalized = normalizeTag(tag)
-    return normalized in normalizedExistingTags ||
-        additionalTags.any { normalizeTag(it) == normalized }
-}
-
 /**
  * How many tag chips go into a single `LazyColumn` item.
  *
@@ -182,13 +172,12 @@ fun TagsDialogContent(
         remember(loadedTags) {
             loadedTags.associateBy(::normalizeTag)
         }
+
+    fun canonical(tag: String): String = loadedByNormalized[normalizeTag(tag)] ?: tag
+
     val canonicalAddedTags =
         remember(addedTags, loadedByNormalized) {
-            if (addedTags.isEmpty()) {
-                emptySet()
-            } else {
-                addedTags.mapTo(HashSet()) { loadedByNormalized[normalizeTag(it)] ?: it }
-            }
+            addedTags.mapTo(HashSet(), ::canonical)
         }
     val effectiveCheckedTags =
         remember(checkedTags, addedTags, loadedByNormalized) {
@@ -198,10 +187,20 @@ fun TagsDialogContent(
                 // Keep newly created tags selected under the canonical spelling returned after
                 // a backend refresh (e.g., "parent::child" -> "Parent::child").
                 checkedTags.mapTo(HashSet()) { tag ->
-                    if (tag in addedTags) loadedByNormalized[normalizeTag(tag)] ?: tag else tag
+                    if (tag in addedTags) canonical(tag) else tag
                 }
             }
         }
+    val normalizedExtraKnown =
+        remember(effectiveCheckedTags, indeterminateTags, addedTags) {
+            (effectiveCheckedTags + indeterminateTags + addedTags).mapTo(HashSet(), ::normalizeTag)
+        }
+
+    fun isKnownTag(tag: String): Boolean {
+        val normalized = normalizeTag(tag)
+        return normalized in loadedByNormalized || normalized in normalizedExtraKnown
+    }
+
     val availableTags =
         remember(loadedTags, loadedByNormalized, addedTags) {
             val extraTags = addedTags.filter { normalizeTag(it) !in loadedByNormalized }
@@ -211,16 +210,14 @@ fun TagsDialogContent(
     val addNewTag = {
         val newTag = searchQuery.trim()
         if (newTag.isNotEmpty() && onAddTag != null) {
-            // Check if the normalized tag is not already present in existing tags or current selection
-            if (!isDuplicateTag(newTag, loadedByNormalized.keys, effectiveCheckedTags + indeterminateTags + canonicalAddedTags)) {
+            // Check if the normalized tag is not already present in existing, selected, or added tags
+            if (!isKnownTag(newTag)) {
                 if (maxSelection != null && effectiveCheckedTags.size >= maxSelection) {
                     onMaxSelectionReached?.invoke()
                 } else {
                     onAddTag(newTag)
                     addedTags = addedTags + newTag
                     checkedTags = effectiveCheckedTags + newTag
-                    // If it was indeterminate (unlikely for new tag), remove it
-                    indeterminateTags = indeterminateTags - newTag
                 }
             }
             searchQuery = ""
@@ -323,23 +320,15 @@ fun TagsDialogContent(
                                     onAddTag,
                                     searchQuery,
                                     loadedByNormalized,
-                                    effectiveCheckedTags,
-                                    indeterminateTags,
-                                    canonicalAddedTags,
+                                    normalizedExtraKnown,
                                 ) {
                                     if (onAddTag == null) return@remember null
                                     val trimmedQuery = searchQuery.trim()
                                     if (trimmedQuery.isEmpty()) {
                                         null
                                     } else {
-                                        // Show potential new tag only if it doesn't exist in all tags or selection
-                                        trimmedQuery.takeIf {
-                                            !isDuplicateTag(
-                                                trimmedQuery,
-                                                loadedByNormalized.keys,
-                                                effectiveCheckedTags + indeterminateTags + canonicalAddedTags,
-                                            )
-                                        }
+                                        // Show potential new tag only if it doesn't exist in existing, selected, or added tags
+                                        trimmedQuery.takeIf { !isKnownTag(it) }
                                     }
                                 }
 
