@@ -15,10 +15,7 @@ object WebViewDebugging {
         sHasSetDataDirectory = true
     }
 
-    fun hasSetDataDirectory(): Boolean {
-        // Implicitly truth requires API >= P
-        return sHasSetDataDirectory
-    }
+    fun hasSetDataDirectory(): Boolean = sHasSetDataDirectory
 }
 
 fun setWebContentsDebuggingEnabled(enabled: Boolean) {
