@@ -305,19 +305,18 @@ object UsageAnalytics {
             .sendAsync()
     }
 
-    internal fun canGetDefaultUserAgent(): Boolean {
-        // #5502 - getDefaultUserAgent starts a WebView. We can't have two WebViews with the same data directory.
-        // But ACRA starts an :acra process which does not terminate when AnkiDroid is restarted. https://crbug.com/558377
-
-        // if we're not under the ACRA process then we're fine to initialize a WebView
-        return if (!ACRA.isACRASenderServiceProcess()) {
-            true
-        } else {
-            hasSetDataDirectory()
-        }
-
-        // If we have a custom data directory, then the crash will not occur.
-    }
+    /**
+     * Whether [WebSettings.getDefaultUserAgent] is safe to call in this process.
+     *
+     * #5502: getDefaultUserAgent starts a WebView, and two processes can't use WebView on the
+     * same data directory at once. WebView takes a lock on the directory and throws
+     * "Using WebView from more than one process at once with the same data directory is not
+     * supported" in the second process. https://issues.chromium.org/issues/40445481
+     *
+     * ACRA's `:acra` process can outlive the main process, so it may only start a WebView
+     * if it has been moved to its own data directory.
+     */
+    internal fun canGetDefaultUserAgent(): Boolean = !ACRA.isACRASenderServiceProcess() || hasSetDataDirectory()
 
     // A listener on this preference handles the rest
     var isEnabled: Boolean
