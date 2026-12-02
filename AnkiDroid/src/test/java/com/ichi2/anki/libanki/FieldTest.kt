@@ -32,6 +32,23 @@ class FieldTest : AndroidTest {
     }
 
     @Test
+    fun `'id' - null handling`() {
+        val jsonObject = JSONObject()
+        val field = Field(jsonObject)
+
+        assertNull(field.id, message = "{ }")
+
+        jsonObject.put("id", JSONObject.NULL)
+        assertNull(field.id, message = "{ id: null }")
+
+        jsonObject.put("id", "not-a-long")
+        assertNull(field.id, message = """{ id: "not-a-long" }""")
+
+        jsonObject.put("id", 42L)
+        assertEquals(42L, field.id, message = "{ id: 42 }")
+    }
+
+    @Test
     fun `toString is unchanged`() {
         @Language("JSON")
         val expected = """{"name":"Test"}"""

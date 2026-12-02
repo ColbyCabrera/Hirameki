@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (c) 2020 Arthur Milchior <arthur@milchior.fr>
 // SPDX-FileCopyrightText: Copyright (c) 2024 Ashish Yadav <mailtoashish693@gmail.com>
+// SPDX-FileCopyrightText: 2026 Ashish Yadav <48384865+criticalAY@users.noreply.github.com>
 
 /*
  *  This file incorporates work covered by the following copyright and
@@ -102,6 +103,23 @@ fun JSONObject.getStringOrNull(key: String): String? {
         // In Android, the value is converted to string before being returned.
         // In the JVM, a non string value is ignored and null is returned.
         getString(key)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/**
+ * @return `null` if:
+ * * The key does not exist
+ * * The value is [null][JSONObject.NULL]
+ * * The value cannot be coerced to a [Long]
+ * Otherwise, returns the [Long] value mapped by [key].
+ */
+fun JSONObject.getLongOrNull(key: String): Long? {
+    if (!has(key)) return null
+    if (isNull(key)) return null
+    return try {
+        getLong(key)
     } catch (_: Exception) {
         null
     }
