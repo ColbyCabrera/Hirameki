@@ -102,9 +102,8 @@ private fun isDuplicateTag(
     selectedTags: Set<String>,
 ): Boolean {
     val normalized = normalizeTag(tag)
-    val normalizedExisting = existingTags.map { normalizeTag(it) }
-    val normalizedSelection = selectedTags.map { normalizeTag(it) }
-    return normalized in normalizedExisting || normalized in normalizedSelection
+    return existingTags.any { normalizeTag(it) == normalized } ||
+        selectedTags.any { normalizeTag(it) == normalized }
 }
 
 /**
@@ -174,23 +173,43 @@ fun TagsDialogContent(
 ) {
     var checkedTags by remember(initialSelection) { mutableStateOf(initialSelection) }
     var indeterminateTags by remember(initialIndeterminate) { mutableStateOf(initialIndeterminate) }
+    var addedTags by remember { mutableStateOf(emptySet<String>()) }
     var searchQuery by remember { mutableStateOf("") }
     var isToggleChecked by remember(initialFilterByDeck) { mutableStateOf(initialFilterByDeck) }
+
+    val availableTags =
+        remember(allTags, addedTags) {
+            when (allTags) {
+                is TagsState.Loaded -> {
+                    if (addedTags.isEmpty()) {
+                        allTags.tags
+                    } else {
+                        val existingNormalized = allTags.tags.mapTo(HashSet()) { normalizeTag(it) }
+                        val extraTags = addedTags.filter { normalizeTag(it) !in existingNormalized }
+                        if (extraTags.isEmpty()) {
+                            allTags.tags
+                        } else {
+                            (allTags.tags + extraTags).sorted()
+                        }
+                    }
+                }
+
+                else -> {
+                    emptyList()
+                }
+            }
+        }
 
     val addNewTag = {
         val newTag = searchQuery.trim()
         if (newTag.isNotEmpty() && onAddTag != null) {
-            val existingTagsList =
-                when (allTags) {
-                    is TagsState.Loaded -> allTags.tags
-                    else -> emptyList()
-                }
             // Check if the normalized tag is not already present in existing tags or current selection
-            if (!isDuplicateTag(newTag, existingTagsList, checkedTags + indeterminateTags)) {
+            if (!isDuplicateTag(newTag, availableTags, checkedTags + indeterminateTags)) {
                 if (maxSelection != null && checkedTags.size >= maxSelection) {
                     onMaxSelectionReached?.invoke()
                 } else {
                     onAddTag(newTag)
+                    addedTags = addedTags + newTag
                     checkedTags = checkedTags + newTag
                     // If it was indeterminate (unlikely for new tag), remove it
                     indeterminateTags = indeterminateTags - newTag
@@ -268,26 +287,34 @@ fun TagsDialogContent(
                         ) {
                             val filteredTags =
                                 remember(
-                                    allTags,
+                                    availableTags,
                                     searchQuery,
                                     isToggleChecked,
                                     deckTags,
                                     checkedTags,
                                     indeterminateTags,
+                                    addedTags,
                                 ) {
-                                    allTags.tags.filter {
+                                    val trimmedQuery = searchQuery.trim()
+                                    availableTags.filter {
                                         it.contains(
-                                            other = searchQuery,
+                                            other = trimmedQuery,
                                             ignoreCase = true,
                                         ) &&
-                                            (!isToggleChecked || it in deckTags || it in checkedTags || it in indeterminateTags)
+                                            (
+                                                !isToggleChecked ||
+                                                    it in deckTags ||
+                                                    it in checkedTags ||
+                                                    it in indeterminateTags ||
+                                                    it in addedTags
+                                            )
                                     }
                                 }
                             val potentialNewTag =
                                 remember(
                                     onAddTag,
                                     searchQuery,
-                                    allTags,
+                                    availableTags,
                                     checkedTags,
                                     indeterminateTags,
                                 ) {
@@ -296,12 +323,11 @@ fun TagsDialogContent(
                                     if (trimmedQuery.isEmpty()) {
                                         null
                                     } else {
-                                        val existingTagsList = allTags.tags
                                         // Show potential new tag only if it doesn't exist in all tags or selection
                                         trimmedQuery.takeIf {
                                             !isDuplicateTag(
                                                 trimmedQuery,
-                                                existingTagsList,
+                                                availableTags,
                                                 checkedTags + indeterminateTags,
                                             )
                                         }
@@ -328,17 +354,20 @@ fun TagsDialogContent(
                                             )
                                         }
                                     }
-                                }
-
-                                // A single `item` holding every chip would mean `LazyColumn`
-                                // cannot skip anything: it only avoids building off-screen
-                                // *items*, and there would only ever be one. Splitting into
-                                // chunks restores that for large tag counts. Below
-                                // [TAG_CHUNK_SIZE] this is still exactly one item, so normal
-                                // decks keep a single continuous `FlowRow`.
-                                filteredTags
-                                    .chunked(TAG_CHUNK_SIZE)
-                                    .forEachIndexed { chunkIndex, chunk ->
+                                } else {
+                                    // A single `item` holding every chip would mean `LazyColumn`
+                                    // cannot skip anything: it only avoids building off-screen
+                                    // *items*, and there would only ever be one. Splitting into
+                                    // chunks restores that for large tag counts. Below
+                                    // [TAG_CHUNK_SIZE] this is still exactly one item, so normal
+                                    // decks keep a single continuous `FlowRow`.
+                                    // When no existing tags match the query, keep a single empty
+                                    // chunk so the "add tag" chip still renders in `tags-0`.
+                                    val chunks =
+                                        filteredTags
+                                            .chunked(TAG_CHUNK_SIZE)
+                                            .ifEmpty { listOf(emptyList()) }
+                                    chunks.forEachIndexed { chunkIndex, chunk ->
                                         item(key = "tags-$chunkIndex") {
                                             FlowRow(
                                                 modifier = Modifier.fillMaxWidth(),
@@ -404,6 +433,7 @@ fun TagsDialogContent(
                                             }
                                         }
                                     }
+                                }
                             }
                         }
                     }

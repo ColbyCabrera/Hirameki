@@ -3,11 +3,20 @@
 
 package com.ichi2.anki.dialogs.compose
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -289,5 +298,226 @@ class TagsDialogTest : RobolectricTest() {
         // Now confirm and verify only tag2 was selected.
         composeTestRule.onNodeWithText("OK").performClick()
         assertThat(confirmedTags, equalTo(setOf("tag2")))
+    }
+
+    /**
+     * Regression test.
+     *
+     * When the search query does not match any existing tag, `filteredTags.chunked(...)` is empty.
+     * The add-tag chip must still be rendered so the user can create a tag whose name does not
+     * occur as a substring of an existing tag.
+     */
+    @Test
+    fun addTagChipShownAndSelectableWhenNoExistingTagsMatch() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val addTagDescription = context.getString(R.string.add_tag)
+        val addedTags = mutableListOf<String>()
+        var confirmedTags = emptySet<String>()
+
+        composeTestRule.setContent {
+            AnkiDroidTheme {
+                TagsDialog(
+                    onDismissRequest = {},
+                    onConfirm = { checked, _ -> confirmedTags = checked },
+                    allTags = TagsState.Loaded(listOf("chords", "hard", "hardcore")),
+                    initialSelection = setOf("hard"),
+                    title = "Tags",
+                    confirmButtonText = "OK",
+                    onAddTag = { addedTags.add(it) },
+                )
+            }
+        }
+
+        composeTestRule.onNode(hasSetTextAction()).performTextInput("capacitor")
+
+        // The add-tag chip must be displayed even though no existing tags match "capacitor".
+        composeTestRule
+            .onNodeWithContentDescription(addTagDescription, useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText(context.getString(R.string.card_browser_no_tags_found))
+            .assertDoesNotExist()
+
+        composeTestRule
+            .onNode(hasText("capacitor") and !hasSetTextAction())
+            .assertIsDisplayed()
+            .performClick()
+
+        assertThat(addedTags, equalTo(listOf("capacitor")))
+        // The newly added tag should appear immediately as a selected chip even if the caller
+        // does not mutate `allTags` (e.g. bulk edit tags in CardBrowserScreen).
+        composeTestRule
+            .onNode(hasText("capacitor") and !hasSetTextAction())
+            .assertIsDisplayed()
+            .assertIsSelected()
+
+        composeTestRule.onNodeWithText("OK").performClick()
+        assertThat(confirmedTags, equalTo(setOf("hard", "capacitor")))
+    }
+
+    @Test
+    fun addTagChipShownWhenAllTagsIsEmpty() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val addTagDescription = context.getString(R.string.add_tag)
+        val addedTags = mutableListOf<String>()
+        var confirmedTags = emptySet<String>()
+
+        composeTestRule.setContent {
+            AnkiDroidTheme {
+                TagsDialog(
+                    onDismissRequest = {},
+                    onConfirm = { checked, _ -> confirmedTags = checked },
+                    allTags = TagsState.Loaded(emptyList()),
+                    initialSelection = emptySet(),
+                    title = "Tags",
+                    confirmButtonText = "OK",
+                    onAddTag = { addedTags.add(it) },
+                )
+            }
+        }
+
+        composeTestRule
+            .onNodeWithText(context.getString(R.string.card_browser_no_tags_found))
+            .assertIsDisplayed()
+
+        composeTestRule.onNode(hasSetTextAction()).performTextInput("capacitor")
+
+        composeTestRule
+            .onNodeWithText(context.getString(R.string.card_browser_no_tags_found))
+            .assertDoesNotExist()
+        composeTestRule
+            .onNodeWithContentDescription(addTagDescription, useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        composeTestRule
+            .onNode(hasText("capacitor") and !hasSetTextAction())
+            .performClick()
+
+        assertThat(addedTags, equalTo(listOf("capacitor")))
+        composeTestRule
+            .onNode(hasText("capacitor") and !hasSetTextAction())
+            .assertIsDisplayed()
+            .assertIsSelected()
+
+        composeTestRule.onNodeWithText("OK").performClick()
+        assertThat(confirmedTags, equalTo(setOf("capacitor")))
+    }
+
+    @Test
+    fun newlyAddedTagCanBeUncheckedAndStaysVisibleWithoutDuplicateAddChip() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val addTagDescription = context.getString(R.string.add_tag)
+        var confirmedTags = setOf("sentinel")
+
+        composeTestRule.setContent {
+            AnkiDroidTheme {
+                TagsDialog(
+                    onDismissRequest = {},
+                    onConfirm = { checked, _ -> confirmedTags = checked },
+                    allTags = TagsState.Loaded(listOf("hard")),
+                    initialSelection = emptySet(),
+                    deckTags = setOf("hard"),
+                    initialFilterByDeck = true,
+                    showFilterByDeckToggle = true,
+                    title = "Tags",
+                    confirmButtonText = "OK",
+                    onAddTag = {},
+                )
+            }
+        }
+
+        composeTestRule.onNode(hasSetTextAction()).performTextInput("capacitor")
+        composeTestRule
+            .onNode(hasText("capacitor") and !hasSetTextAction())
+            .performClick()
+
+        // Newly added tag is visible and selected even with the deck filter enabled.
+        composeTestRule
+            .onNode(hasText("capacitor") and !hasSetTextAction())
+            .assertIsDisplayed()
+            .assertIsSelected()
+            .performClick()
+
+        // Unchecking keeps it visible so it can be re-selected if needed.
+        composeTestRule
+            .onNode(hasText("capacitor") and !hasSetTextAction())
+            .assertIsDisplayed()
+            .assertIsNotSelected()
+
+        // Searching for it again must not offer a duplicate "+ capacitor" chip.
+        composeTestRule.onNode(hasSetTextAction()).performTextInput("capacitor")
+        composeTestRule
+            .onNode(hasContentDescription(addTagDescription), useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        composeTestRule.onNodeWithText("OK").performClick()
+        assertThat(confirmedTags, equalTo(emptySet()))
+    }
+
+    @Test
+    fun newlyAddedTagNotDuplicatedWhenCallerRefreshesAllTags() {
+        var tagsState by mutableStateOf<TagsState>(TagsState.Loaded(listOf("hard")))
+        var confirmedTags = emptySet<String>()
+
+        composeTestRule.setContent {
+            AnkiDroidTheme {
+                TagsDialog(
+                    onDismissRequest = {},
+                    onConfirm = { checked, _ -> confirmedTags = checked },
+                    allTags = tagsState,
+                    initialSelection = emptySet(),
+                    title = "Tags",
+                    confirmButtonText = "OK",
+                    onAddTag = { tag ->
+                        val current = (tagsState as TagsState.Loaded).tags
+                        tagsState = TagsState.Loaded((current + tag).sorted())
+                    },
+                )
+            }
+        }
+
+        composeTestRule.onNode(hasSetTextAction()).performTextInput("capacitor")
+        composeTestRule
+            .onNode(hasText("capacitor") and !hasSetTextAction())
+            .performClick()
+
+        composeTestRule
+            .onAllNodesWithText("capacitor")
+            .assertCountEquals(1)
+        composeTestRule
+            .onNode(hasText("capacitor") and !hasSetTextAction())
+            .assertIsSelected()
+
+        composeTestRule.onNodeWithText("OK").performClick()
+        assertThat(confirmedTags, equalTo(setOf("capacitor")))
+    }
+
+    @Test
+    fun noTagsFoundShownWhenQueryHasNoMatchesAndAddingIsDisabled() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val addTagDescription = context.getString(R.string.add_tag)
+
+        composeTestRule.setContent {
+            AnkiDroidTheme {
+                TagsDialog(
+                    onDismissRequest = {},
+                    onConfirm = { _, _ -> },
+                    allTags = TagsState.Loaded(listOf("chords", "hard")),
+                    initialSelection = emptySet(),
+                    title = "Filter by Tags",
+                    confirmButtonText = "OK",
+                    onAddTag = null,
+                )
+            }
+        }
+
+        composeTestRule.onNode(hasSetTextAction()).performTextInput("capacitor")
+
+        composeTestRule
+            .onNodeWithContentDescription(addTagDescription, useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeTestRule
+            .onNodeWithText(context.getString(R.string.card_browser_no_tags_found))
+            .assertIsDisplayed()
     }
 }
