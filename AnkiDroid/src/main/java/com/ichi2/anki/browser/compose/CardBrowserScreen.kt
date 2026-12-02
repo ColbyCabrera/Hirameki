@@ -239,9 +239,9 @@ fun CardBrowserScreen(
             quantity = selectedRows.size,
             onDismissRequest = { showDeleteConfirmationDialog = false },
             onConfirm = {
+                showDeleteConfirmationDialog = false
                 scope.launch {
                     viewModel.deleteSelectedNotes()
-                    showDeleteConfirmationDialog = false
                 }
             },
         )

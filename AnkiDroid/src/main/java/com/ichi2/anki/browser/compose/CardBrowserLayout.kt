@@ -41,12 +41,14 @@ import com.ichi2.anki.AnkiActivity
 import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.R
 import com.ichi2.anki.browser.BrowserRowWithId
+import com.ichi2.anki.browser.CardBrowserProgress
 import com.ichi2.anki.browser.CardBrowserViewModel
 import com.ichi2.anki.dialogs.compose.CreateDeckDialog
 import com.ichi2.anki.dialogs.help.HelpDialog
 import com.ichi2.anki.model.SelectableDeck
 import com.ichi2.anki.pages.Statistics
 import com.ichi2.anki.preferences.PreferencesActivity
+import com.ichi2.anki.progress.ObserveProgress
 import com.ichi2.anki.scheduling.SetDueDateViewModel
 import com.ichi2.anki.servicelayer.getFSRSStatus
 import com.ichi2.anki.ui.compose.components.AnkiSearchBar
@@ -377,6 +379,12 @@ fun CardBrowserLayout(
                 onExportCard = onExportCard,
                 onFilterByTag = onFilterByTag,
             )
+        }
+    }
+
+    ObserveProgress(viewModel) { progress ->
+        when (progress) {
+            CardBrowserProgress.DELETING_NOTES -> getString(R.string.deleting_selected_notes)
         }
     }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (c) 2023, 2026 David Allison <davidallisongithub@gmail.com>
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 Colby Cabrera <colbycabrera.wd@gmail.com>
+// SPDX-FileCopyrightText: Copyright (c) 2026 Ashish Yadav <mailtoashish693@gmail.com>
 // SPDX-FileCopyrightText: Copyright (c) 2026 GuTS805 <alok020505@gmail.com>
 
 package com.ichi2.anki.browser
@@ -61,6 +62,8 @@ import com.ichi2.anki.observability.ChangeManager
 import com.ichi2.anki.observability.undoableOp
 import com.ichi2.anki.pages.CardInfoDestination
 import com.ichi2.anki.preferences.SharedPreferencesProvider
+import com.ichi2.anki.progress.HasProgress
+import com.ichi2.anki.progress.ProgressManager
 import com.ichi2.anki.utils.ext.normalizeForSearch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
@@ -125,7 +128,10 @@ class CardBrowserViewModel(
     val savedStateHandle: SavedStateHandle,
     private val manualInit: Boolean = false,
 ) : ViewModel(),
-    SharedPreferencesProvider by preferences {
+    SharedPreferencesProvider by preferences,
+    HasProgress<CardBrowserProgress> {
+    override val progressManager = ProgressManager<CardBrowserProgress>()
+
     // TODO: abstract so we can use a `Context` and `pref_display_filenames_in_browser_key`
     val showMediaFilenames = sharedPrefs().getBoolean("card_browser_show_media_filenames", false)
 
@@ -1123,18 +1129,23 @@ class CardBrowserViewModel(
      */
     @NeedsTest("Deleting the focused row is properly handled;#18639")
     suspend fun deleteSelectedNotes(): Int {
-        // PERF: use `undoableOp(this)` & notify CardBrowser of changes
-        // this does a double search
-        val cardIds = queryAllSelectedCardIds()
-        // reset focused row if that row is about to be deleted
-        if (focusedRow?.cardOrNoteId in cardIds) {
-            focusedRow = null
-        }
-        return undoableOp { removeNotes(cardIds = cardIds) }.count.also {
-            endMultiSelectMode(SingleSelectCause.Other)
-            refreshSearch()
-            flowOfDeleteResult.emit(it)
-        }
+        val deletedCount =
+            progressManager.withProgress(message = CardBrowserProgress.DELETING_NOTES) {
+                // PERF: use `undoableOp(this)` & notify CardBrowser of changes
+                // this does a double search
+                val cardIds = queryAllSelectedCardIds()
+                // reset focused row if that row is about to be deleted
+                if (focusedRow?.cardOrNoteId in cardIds) {
+                    focusedRow = null
+                }
+                undoableOp { removeNotes(cardIds = cardIds) }.count.also {
+                    endMultiSelectMode(SingleSelectCause.Other)
+                    refreshSearch()
+                }
+            }
+        // Emit outside withProgress so an unbuffered snackbar collector cannot hold progress Active.
+        flowOfDeleteResult.emit(deletedCount)
+        return deletedCount
     }
 
     fun setCardsOrNotes(newValue: CardsOrNotes) =
@@ -2070,6 +2081,11 @@ class CardBrowserViewModel(
 enum class SaveSearchResult {
     ALREADY_EXISTS,
     SUCCESS,
+}
+
+/** The operation [CardBrowserViewModel] is running, shown as a progress message by the UI. */
+enum class CardBrowserProgress {
+    DELETING_NOTES,
 }
 
 /**
