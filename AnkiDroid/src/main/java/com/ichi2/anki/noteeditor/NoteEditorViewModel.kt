@@ -513,14 +513,9 @@ class NoteEditorViewModel(
             .replace("\"", "\\\"") // Then escape quotes
     }
 
-    private fun loadTags(
-        col: Collection,
-        showLoading: Boolean = true,
-    ) {
+    private fun loadTags(col: Collection) {
         viewModelScope.launch {
-            if (showLoading) {
-                _tagsState.value = TagsState.Loading
-            }
+            _tagsState.value = TagsState.Loading
 
             // Perform all DB operations on IO dispatcher
             val (allTags, deckSpecificTags) =
@@ -657,13 +652,14 @@ class NoteEditorViewModel(
 
     fun addTag(tag: String) {
         viewModelScope.launch {
-            withContext(ioDispatcher) {
-                val col = collectionProvider()
-                // Register the tag by setting its collapse state (registers if missing)
-                col.tags.setCollapsed(tag, collapsed = false)
-            }
-            // loadTags uses IO dispatcher internally, safe to call here
-            loadTags(collectionProvider(), showLoading = false)
+            val updatedTags =
+                withContext(ioDispatcher) {
+                    val col = collectionProvider()
+                    // Register the tag by setting its collapse state (registers if missing)
+                    col.tags.setCollapsed(tag, collapsed = false)
+                    col.tags.all().sorted()
+                }
+            _tagsState.value = TagsState.Loaded(updatedTags)
         }
     }
 

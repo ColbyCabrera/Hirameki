@@ -655,18 +655,18 @@ class ReviewerViewModel(
 
     /**
      * Registers a new tag in the collection by expanding it in the tag hierarchy.
-     * This method was formerly called addTag, but has been renamed to registerNewTag to clarify
-     * its purpose: it ensures the tag exists and is expanded via [Tags.setCollapsed] using
-     * [withCol], then refreshes the available tags via [loadTagsForCurrentCard].
+     * Ensures the tag exists and is expanded via [Tags.setCollapsed] using [withCol], then
+     * refreshes the available tags without flashing [TagsState.Loading] or rescanning deck notes.
      * It does not directly attach the tag to the current note.
      */
     fun registerNewTag(tag: String) {
         viewModelScope.launch {
-            withCol {
-                this.tags.setCollapsed(tag, collapsed = false)
-            }
-            // Refresh tags list
-            loadTagsForCurrentCard()
+            val allTags =
+                withCol {
+                    this.tags.setCollapsed(tag, collapsed = false)
+                    this.tags.all().sorted()
+                }
+            _tagsState.value = TagsState.Loaded(allTags)
         }
     }
 

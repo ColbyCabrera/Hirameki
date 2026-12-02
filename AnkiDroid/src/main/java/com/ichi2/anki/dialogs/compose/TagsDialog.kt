@@ -98,12 +98,12 @@ private fun normalizeTag(tag: String): String {
 
 private fun isDuplicateTag(
     tag: String,
-    existingTags: List<String>,
-    selectedTags: Set<String>,
+    normalizedExistingTags: Set<String>,
+    additionalTags: Set<String>,
 ): Boolean {
     val normalized = normalizeTag(tag)
-    return existingTags.any { normalizeTag(it) == normalized } ||
-        selectedTags.any { normalizeTag(it) == normalized }
+    return normalized in normalizedExistingTags ||
+        additionalTags.any { normalizeTag(it) == normalized }
 }
 
 /**
@@ -177,34 +177,22 @@ fun TagsDialogContent(
     var searchQuery by remember { mutableStateOf("") }
     var isToggleChecked by remember(initialFilterByDeck) { mutableStateOf(initialFilterByDeck) }
 
+    val loadedTags = (allTags as? TagsState.Loaded)?.tags.orEmpty()
+    val normalizedLoaded =
+        remember(loadedTags) {
+            loadedTags.mapTo(HashSet(), ::normalizeTag)
+        }
     val availableTags =
-        remember(allTags, addedTags) {
-            when (allTags) {
-                is TagsState.Loaded -> {
-                    if (addedTags.isEmpty()) {
-                        allTags.tags
-                    } else {
-                        val existingNormalized = allTags.tags.mapTo(HashSet()) { normalizeTag(it) }
-                        val extraTags = addedTags.filter { normalizeTag(it) !in existingNormalized }
-                        if (extraTags.isEmpty()) {
-                            allTags.tags
-                        } else {
-                            (allTags.tags + extraTags).sorted()
-                        }
-                    }
-                }
-
-                else -> {
-                    emptyList()
-                }
-            }
+        remember(loadedTags, normalizedLoaded, addedTags) {
+            val extraTags = addedTags.filter { normalizeTag(it) !in normalizedLoaded }
+            if (extraTags.isEmpty()) loadedTags else (loadedTags + extraTags).sorted()
         }
 
     val addNewTag = {
         val newTag = searchQuery.trim()
         if (newTag.isNotEmpty() && onAddTag != null) {
             // Check if the normalized tag is not already present in existing tags or current selection
-            if (!isDuplicateTag(newTag, availableTags, checkedTags + indeterminateTags)) {
+            if (!isDuplicateTag(newTag, normalizedLoaded, checkedTags + indeterminateTags + addedTags)) {
                 if (maxSelection != null && checkedTags.size >= maxSelection) {
                     onMaxSelectionReached?.invoke()
                 } else {
@@ -314,9 +302,10 @@ fun TagsDialogContent(
                                 remember(
                                     onAddTag,
                                     searchQuery,
-                                    availableTags,
+                                    normalizedLoaded,
                                     checkedTags,
                                     indeterminateTags,
+                                    addedTags,
                                 ) {
                                     if (onAddTag == null) return@remember null
                                     val trimmedQuery = searchQuery.trim()
@@ -327,8 +316,8 @@ fun TagsDialogContent(
                                         trimmedQuery.takeIf {
                                             !isDuplicateTag(
                                                 trimmedQuery,
-                                                availableTags,
-                                                checkedTags + indeterminateTags,
+                                                normalizedLoaded,
+                                                checkedTags + indeterminateTags + addedTags,
                                             )
                                         }
                                     }
