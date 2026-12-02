@@ -513,9 +513,14 @@ class NoteEditorViewModel(
             .replace("\"", "\\\"") // Then escape quotes
     }
 
-    private fun loadTags(col: Collection) {
+    private fun loadTags(
+        col: Collection,
+        showLoading: Boolean = true,
+    ) {
         viewModelScope.launch {
-            _tagsState.value = TagsState.Loading
+            if (showLoading) {
+                _tagsState.value = TagsState.Loading
+            }
 
             // Perform all DB operations on IO dispatcher
             val (allTags, deckSpecificTags) =
@@ -658,7 +663,7 @@ class NoteEditorViewModel(
                 col.tags.setCollapsed(tag, collapsed = false)
             }
             // loadTags uses IO dispatcher internally, safe to call here
-            loadTags(collectionProvider())
+            loadTags(collectionProvider(), showLoading = false)
         }
     }
 
