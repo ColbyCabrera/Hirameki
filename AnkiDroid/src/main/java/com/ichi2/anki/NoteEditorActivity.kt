@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024 Sanjay Sargam <sargamsanjaykumar@gmail.com>
 // SPDX-FileCopyrightText: Copyright (c) 2025 Hari Srinivasan <harisrini21@gmail.com>
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 Colby Cabrera <colbycabrera.wd@gmail.com>
+// SPDX-FileCopyrightText: Copyright (c) 2026 Ashish Yadav <48384865+criticalAY@users.noreply.github.com>
 
 package com.ichi2.anki
 
@@ -110,6 +111,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.util.function.Consumer
@@ -133,7 +135,8 @@ class NoteEditorActivity :
 
     private var editorNote: Note? = null
 
-    private val multimediaViewModel: MultimediaViewModel by viewModels()
+    @VisibleForTesting
+    internal val multimediaViewModel: MultimediaViewModel by viewModels()
 
     private var currentEditedCard: Card? = null
 
@@ -1336,18 +1339,23 @@ class NoteEditorActivity :
     }
 
     private suspend fun getCurrentMultimediaEditableNote(): MultimediaEditableNote {
-        val notetype = editorNote?.notetype ?: withCol { notetypes.current() }
+        val notetype =
+            editorNote?.notetype ?: withContext(ioDispatcher) {
+                withCol { notetypes.current() }
+            }
 
         val note = NoteService.createEmptyNote(notetype)
 
         val noteTypeId = editorNote?.noteTypeId ?: notetype.id
-        withCol {
-            NoteService.updateMultimediaNoteFromFields(
-                this,
-                currentFieldStrings,
-                noteTypeId,
-                note,
-            )
+        withContext(ioDispatcher) {
+            withCol {
+                NoteService.updateMultimediaNoteFromFields(
+                    this,
+                    currentFieldStrings,
+                    noteTypeId,
+                    note,
+                )
+            }
         }
 
         return note
@@ -1367,88 +1375,100 @@ class NoteEditorActivity :
         multimediaBottomSheet.show(supportFragmentManager, "MultimediaBottomSheet")
     }
 
-    private fun handleMultimediaActions(fieldIndex: Int) {
+    /**
+     * Subscribes to the next [MultimediaBottomSheet.MultimediaAction] emitted by the bottom sheet
+     * and launches its capture screen against [fieldIndex]. Cancels any previously
+     * pending subscription so rapid field switches don't stack.
+     *
+     * [MultimediaViewModel.multimediaAction] has no replay, so a choice emitted while nothing
+     * is subscribed is lost. The subscription must start before anything that can suspend,
+     * such as loading the note, which waits while the collection is busy.
+     * [launchCatchingTask] runs on `Dispatchers.Main.immediate`, so the subscription is
+     * already active when this returns.
+     */
+    @VisibleForTesting
+    internal fun handleMultimediaActions(fieldIndex: Int) {
         multimediaActionJob?.cancel()
 
         multimediaActionJob =
-            lifecycleScope.launch {
+            launchCatchingTask {
+                // Must come before loading the note, or a choice made while the collection is busy is lost.
+                val action = multimediaViewModel.multimediaAction.first()
+                Timber.i("Selected multimedia action: %s", action)
                 val note: MultimediaEditableNote = getCurrentMultimediaEditableNote()
-                if (note.isEmpty) return@launch
+                if (note.isEmpty) return@launchCatchingTask
 
-                multimediaViewModel.multimediaAction.first { action ->
-                    when (action) {
-                        MultimediaBottomSheet.MultimediaAction.SELECT_IMAGE_FILE -> {
-                            val field = ImageField()
-                            note.setField(fieldIndex, field)
-                            openMultimediaImageFragment(fieldIndex = fieldIndex, field, note)
-                        }
-
-                        MultimediaBottomSheet.MultimediaAction.SELECT_AUDIO_FILE -> {
-                            val field = MediaClipField()
-                            note.setField(fieldIndex, field)
-                            val mediaIntent =
-                                AudioVideoFragment.getIntent(
-                                    this@NoteEditorActivity,
-                                    MultimediaActivityExtra(fieldIndex, field, note),
-                                    AudioVideoFragment.MediaOption.AUDIO_CLIP,
-                                )
-
-                            multimediaFragmentLauncher.launch(mediaIntent)
-                        }
-
-                        MultimediaBottomSheet.MultimediaAction.OPEN_DRAWING -> {
-                            val field = ImageField()
-                            note.setField(fieldIndex, field)
-
-                            val drawingIntent =
-                                MultimediaImageFragment.getIntent(
-                                    this@NoteEditorActivity,
-                                    MultimediaActivityExtra(fieldIndex, field, note),
-                                    MultimediaImageFragment.ImageOptions.DRAWING,
-                                )
-
-                            multimediaFragmentLauncher.launch(drawingIntent)
-                        }
-
-                        MultimediaBottomSheet.MultimediaAction.SELECT_AUDIO_RECORDING -> {
-                            val field = AudioRecordingField()
-                            note.setField(fieldIndex, field)
-                            val audioRecordingIntent =
-                                AudioRecordingFragment.getIntent(
-                                    this@NoteEditorActivity,
-                                    MultimediaActivityExtra(fieldIndex, field, note),
-                                )
-
-                            multimediaFragmentLauncher.launch(audioRecordingIntent)
-                        }
-
-                        MultimediaBottomSheet.MultimediaAction.SELECT_VIDEO_FILE -> {
-                            val field = MediaClipField()
-                            note.setField(fieldIndex, field)
-                            val mediaIntent =
-                                AudioVideoFragment.getIntent(
-                                    this@NoteEditorActivity,
-                                    MultimediaActivityExtra(fieldIndex, field, note),
-                                    AudioVideoFragment.MediaOption.VIDEO_CLIP,
-                                )
-
-                            multimediaFragmentLauncher.launch(mediaIntent)
-                        }
-
-                        MultimediaBottomSheet.MultimediaAction.OPEN_CAMERA -> {
-                            val field = ImageField()
-                            note.setField(fieldIndex, field)
-                            val imageIntent =
-                                MultimediaImageFragment.getIntent(
-                                    this@NoteEditorActivity,
-                                    MultimediaActivityExtra(fieldIndex, field, note),
-                                    MultimediaImageFragment.ImageOptions.CAMERA,
-                                )
-
-                            multimediaFragmentLauncher.launch(imageIntent)
-                        }
+                when (action) {
+                    MultimediaBottomSheet.MultimediaAction.SELECT_IMAGE_FILE -> {
+                        val field = ImageField()
+                        note.setField(fieldIndex, field)
+                        openMultimediaImageFragment(fieldIndex = fieldIndex, field, note)
                     }
-                    true
+
+                    MultimediaBottomSheet.MultimediaAction.SELECT_AUDIO_FILE -> {
+                        val field = MediaClipField()
+                        note.setField(fieldIndex, field)
+                        val mediaIntent =
+                            AudioVideoFragment.getIntent(
+                                this@NoteEditorActivity,
+                                MultimediaActivityExtra(fieldIndex, field, note),
+                                AudioVideoFragment.MediaOption.AUDIO_CLIP,
+                            )
+
+                        multimediaFragmentLauncher.launch(mediaIntent)
+                    }
+
+                    MultimediaBottomSheet.MultimediaAction.OPEN_DRAWING -> {
+                        val field = ImageField()
+                        note.setField(fieldIndex, field)
+
+                        val drawingIntent =
+                            MultimediaImageFragment.getIntent(
+                                this@NoteEditorActivity,
+                                MultimediaActivityExtra(fieldIndex, field, note),
+                                MultimediaImageFragment.ImageOptions.DRAWING,
+                            )
+
+                        multimediaFragmentLauncher.launch(drawingIntent)
+                    }
+
+                    MultimediaBottomSheet.MultimediaAction.SELECT_AUDIO_RECORDING -> {
+                        val field = AudioRecordingField()
+                        note.setField(fieldIndex, field)
+                        val audioRecordingIntent =
+                            AudioRecordingFragment.getIntent(
+                                this@NoteEditorActivity,
+                                MultimediaActivityExtra(fieldIndex, field, note),
+                            )
+
+                        multimediaFragmentLauncher.launch(audioRecordingIntent)
+                    }
+
+                    MultimediaBottomSheet.MultimediaAction.SELECT_VIDEO_FILE -> {
+                        val field = MediaClipField()
+                        note.setField(fieldIndex, field)
+                        val mediaIntent =
+                            AudioVideoFragment.getIntent(
+                                this@NoteEditorActivity,
+                                MultimediaActivityExtra(fieldIndex, field, note),
+                                AudioVideoFragment.MediaOption.VIDEO_CLIP,
+                            )
+
+                        multimediaFragmentLauncher.launch(mediaIntent)
+                    }
+
+                    MultimediaBottomSheet.MultimediaAction.OPEN_CAMERA -> {
+                        val field = ImageField()
+                        note.setField(fieldIndex, field)
+                        val imageIntent =
+                            MultimediaImageFragment.getIntent(
+                                this@NoteEditorActivity,
+                                MultimediaActivityExtra(fieldIndex, field, note),
+                                MultimediaImageFragment.ImageOptions.CAMERA,
+                            )
+
+                        multimediaFragmentLauncher.launch(imageIntent)
+                    }
                 }
             }
     }
