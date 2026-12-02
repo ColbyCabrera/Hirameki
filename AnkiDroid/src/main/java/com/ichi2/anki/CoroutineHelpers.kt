@@ -11,7 +11,6 @@ import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.net.Uri
 import android.text.format.Formatter
-import android.view.WindowManager
 import android.view.WindowManager.BadTokenException
 import androidx.annotation.StringRes
 import androidx.core.net.toUri
@@ -43,6 +42,8 @@ import com.ichi2.anki.libanki.Collection
 import com.ichi2.anki.pages.DeckOptionsDestination
 import com.ichi2.anki.preferences.AdvancedSettingsFragment
 import com.ichi2.anki.preferences.PreferencesActivity
+import com.ichi2.anki.progress.blockTouches
+import com.ichi2.anki.progress.unblockTouches
 import com.ichi2.anki.snackbar.canProperlyShowSnackbars
 import com.ichi2.anki.snackbar.showSnackbar
 import com.ichi2.anki.utils.openUrl
@@ -61,6 +62,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -525,10 +527,7 @@ suspend fun <T> withProgressDialog(
                 }
             }
         // disable taps immediately
-        context.window.setFlags(
-            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-        )
+        context.window.blockTouches()
         // reveal the dialog after 600ms
         var dialogIsOurs = false
         val dialogJob =
@@ -558,17 +557,19 @@ suspend fun <T> withProgressDialog(
         try {
             op(control)
         } finally {
-            dialogJob.cancelAndJoin()
-            if (dialog.isAdded || dialog.isVisible) {
-                try {
-                    dialog.dismissAllowingStateLoss()
-                } catch (e: Exception) {
-                    Timber.w(e, "failed to dismiss progress dialog")
+            withContext(NonCancellable) {
+                dialogJob.cancelAndJoin()
+                if (dialog.isAdded || dialog.isVisible) {
+                    try {
+                        dialog.dismissAllowingStateLoss()
+                    } catch (e: Exception) {
+                        Timber.w(e, "failed to dismiss progress dialog")
+                    }
                 }
-            }
-            context.window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
-            if (dialogIsOurs) {
-                AnkiDroidApp.instance.progressDialogShown = false
+                context.window.unblockTouches()
+                if (dialogIsOurs) {
+                    AnkiDroidApp.instance.progressDialogShown = false
+                }
             }
         }
     }
