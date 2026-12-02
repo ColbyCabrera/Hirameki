@@ -178,13 +178,33 @@ fun TagsDialogContent(
     var isToggleChecked by remember(initialFilterByDeck) { mutableStateOf(initialFilterByDeck) }
 
     val loadedTags = (allTags as? TagsState.Loaded)?.tags.orEmpty()
-    val normalizedLoaded =
+    val loadedByNormalized =
         remember(loadedTags) {
-            loadedTags.mapTo(HashSet(), ::normalizeTag)
+            loadedTags.associateBy(::normalizeTag)
+        }
+    val canonicalAddedTags =
+        remember(addedTags, loadedByNormalized) {
+            if (addedTags.isEmpty()) {
+                emptySet()
+            } else {
+                addedTags.mapTo(HashSet()) { loadedByNormalized[normalizeTag(it)] ?: it }
+            }
+        }
+    val effectiveCheckedTags =
+        remember(checkedTags, addedTags, loadedByNormalized) {
+            if (addedTags.isEmpty()) {
+                checkedTags
+            } else {
+                // Keep newly created tags selected under the canonical spelling returned after
+                // a backend refresh (e.g., "parent::child" -> "Parent::child").
+                checkedTags.mapTo(HashSet()) { tag ->
+                    if (tag in addedTags) loadedByNormalized[normalizeTag(tag)] ?: tag else tag
+                }
+            }
         }
     val availableTags =
-        remember(loadedTags, normalizedLoaded, addedTags) {
-            val extraTags = addedTags.filter { normalizeTag(it) !in normalizedLoaded }
+        remember(loadedTags, loadedByNormalized, addedTags) {
+            val extraTags = addedTags.filter { normalizeTag(it) !in loadedByNormalized }
             if (extraTags.isEmpty()) loadedTags else (loadedTags + extraTags).sorted()
         }
 
@@ -192,13 +212,13 @@ fun TagsDialogContent(
         val newTag = searchQuery.trim()
         if (newTag.isNotEmpty() && onAddTag != null) {
             // Check if the normalized tag is not already present in existing tags or current selection
-            if (!isDuplicateTag(newTag, normalizedLoaded, checkedTags + indeterminateTags + addedTags)) {
-                if (maxSelection != null && checkedTags.size >= maxSelection) {
+            if (!isDuplicateTag(newTag, loadedByNormalized.keys, effectiveCheckedTags + indeterminateTags + canonicalAddedTags)) {
+                if (maxSelection != null && effectiveCheckedTags.size >= maxSelection) {
                     onMaxSelectionReached?.invoke()
                 } else {
                     onAddTag(newTag)
                     addedTags = addedTags + newTag
-                    checkedTags = checkedTags + newTag
+                    checkedTags = effectiveCheckedTags + newTag
                     // If it was indeterminate (unlikely for new tag), remove it
                     indeterminateTags = indeterminateTags - newTag
                 }
@@ -279,9 +299,9 @@ fun TagsDialogContent(
                                     searchQuery,
                                     isToggleChecked,
                                     deckTags,
-                                    checkedTags,
+                                    effectiveCheckedTags,
                                     indeterminateTags,
-                                    addedTags,
+                                    canonicalAddedTags,
                                 ) {
                                     val trimmedQuery = searchQuery.trim()
                                     availableTags.filter {
@@ -292,9 +312,9 @@ fun TagsDialogContent(
                                             (
                                                 !isToggleChecked ||
                                                     it in deckTags ||
-                                                    it in checkedTags ||
+                                                    it in effectiveCheckedTags ||
                                                     it in indeterminateTags ||
-                                                    it in addedTags
+                                                    it in canonicalAddedTags
                                             )
                                     }
                                 }
@@ -302,10 +322,10 @@ fun TagsDialogContent(
                                 remember(
                                     onAddTag,
                                     searchQuery,
-                                    normalizedLoaded,
-                                    checkedTags,
+                                    loadedByNormalized,
+                                    effectiveCheckedTags,
                                     indeterminateTags,
-                                    addedTags,
+                                    canonicalAddedTags,
                                 ) {
                                     if (onAddTag == null) return@remember null
                                     val trimmedQuery = searchQuery.trim()
@@ -316,8 +336,8 @@ fun TagsDialogContent(
                                         trimmedQuery.takeIf {
                                             !isDuplicateTag(
                                                 trimmedQuery,
-                                                normalizedLoaded,
-                                                checkedTags + indeterminateTags + addedTags,
+                                                loadedByNormalized.keys,
+                                                effectiveCheckedTags + indeterminateTags + canonicalAddedTags,
                                             )
                                         }
                                     }
@@ -390,29 +410,29 @@ fun TagsDialogContent(
                                                 chunk.forEach { tag ->
                                                     TagFilterChip(
                                                         tag = tag,
-                                                        isSelected = tag in checkedTags,
+                                                        isSelected = tag in effectiveCheckedTags,
                                                         isIndeterminate = tag in indeterminateTags,
                                                         onClick = {
                                                             when (tag) {
                                                                 in indeterminateTags -> {
-                                                                    if (maxSelection != null && checkedTags.size >= maxSelection) {
+                                                                    if (maxSelection != null && effectiveCheckedTags.size >= maxSelection) {
                                                                         onMaxSelectionReached?.invoke()
                                                                     } else {
                                                                         indeterminateTags = indeterminateTags - tag
-                                                                        checkedTags = checkedTags + tag
+                                                                        checkedTags = effectiveCheckedTags + tag
                                                                     }
                                                                 }
 
-                                                                in checkedTags -> {
+                                                                in effectiveCheckedTags -> {
                                                                     // Unchecking is always allowed
-                                                                    checkedTags = checkedTags - tag
+                                                                    checkedTags = effectiveCheckedTags - tag
                                                                 }
 
                                                                 else -> {
-                                                                    if (maxSelection != null && checkedTags.size >= maxSelection) {
+                                                                    if (maxSelection != null && effectiveCheckedTags.size >= maxSelection) {
                                                                         onMaxSelectionReached?.invoke()
                                                                     } else {
-                                                                        checkedTags = checkedTags + tag
+                                                                        checkedTags = effectiveCheckedTags + tag
                                                                     }
                                                                 }
                                                             }
@@ -440,7 +460,7 @@ fun TagsDialogContent(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 TextButton(
-                    onClick = { onConfirm(checkedTags, indeterminateTags) },
+                    onClick = { onConfirm(effectiveCheckedTags, indeterminateTags) },
                     // Require `Loaded`, not merely "not Error". Both `Loading` and `Error` leave
                     // `checkedTags` empty, and an empty include-tag list means "no tag
                     // restriction" to the scheduler — so confirming during either state would
@@ -448,7 +468,7 @@ fun TagsDialogContent(
                     // the tags, then retry, or cancel out.
                     enabled =
                         allTags is TagsState.Loaded &&
-                            (maxSelection == null || checkedTags.size <= maxSelection),
+                            (maxSelection == null || effectiveCheckedTags.size <= maxSelection),
                 ) {
                     Text(text = confirmButtonText)
                 }

@@ -398,30 +398,44 @@ class TagsDialogTest : RobolectricTest() {
     }
 
     @Test
-    fun newlyAddedTagNotDuplicatedWhenCallerRefreshesAllTags() {
-        var tagsState by mutableStateOf<TagsState>(TagsState.Loaded(listOf("hard")))
+    fun newlyAddedTagStaysSelectedWithoutDuplicateWhenBackendCanonicalizesOnRefresh() {
+        var tagsState by mutableStateOf<TagsState>(TagsState.Loaded(listOf("Parent")))
+        var confirmedTags = emptySet<String>()
 
         composeTestRule.setContent {
             AnkiDroidTheme {
                 TagsDialog(
                     onDismissRequest = {},
-                    onConfirm = { _, _ -> },
+                    onConfirm = { checked, _ -> confirmedTags = checked },
                     allTags = tagsState,
                     initialSelection = emptySet(),
+                    deckTags = setOf("Parent"),
+                    initialFilterByDeck = true,
+                    showFilterByDeckToggle = true,
                     title = "Tags",
                     confirmButtonText = "OK",
-                    onAddTag = { tag ->
+                    onAddTag = {
+                        // Mirror libanki's parent-casing canonicalization ("parent::child" -> "Parent::child").
                         val current = (tagsState as TagsState.Loaded).tags
-                        tagsState = TagsState.Loaded((current + tag).sorted())
+                        tagsState = TagsState.Loaded((current + "Parent::child").sorted())
                     },
                 )
             }
         }
 
-        composeTestRule.onNode(hasSetTextAction()).performTextInput("capacitor")
-        tagChip("capacitor").performClick()
+        composeTestRule.onNode(hasSetTextAction()).performTextInput("parent::child")
+        tagChip("parent::child").performClick()
 
-        composeTestRule.onAllNodesWithText("capacitor").assertCountEquals(1)
-        tagChip("capacitor").assertIsSelected()
+        // Only the canonical chip should exist, remaining visible under the deck filter and selected.
+        composeTestRule.onAllNodesWithText("parent::child", ignoreCase = true).assertCountEquals(1)
+        tagChip("Parent::child").assertIsDisplayed().assertIsSelected()
+
+        // Toggling must operate on the canonical entry rather than leaving the raw spelling stuck.
+        tagChip("Parent::child").performClick()
+        tagChip("Parent::child").assertIsDisplayed().assertIsNotSelected()
+        tagChip("Parent::child").performClick()
+
+        composeTestRule.onNodeWithText("OK").performClick()
+        assertThat(confirmedTags, equalTo(setOf("Parent::child")))
     }
 }
