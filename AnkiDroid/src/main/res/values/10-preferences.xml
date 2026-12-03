@@ -439,8 +439,19 @@ this formatter is used if the bind only applies to the answer">A: %s</string>
     <string name="show_answer_button_badges_summ" maxLength="100">Display the answer difficulty labels on the answer buttons</string>
     <string name="colorize_answer_buttons" maxLength="41">Colorize answer buttons</string>
     <string name="colorize_answer_buttons_summ" maxLength="100">Apply harmonized Material 3 colors to the answer buttons</string>
-    <string name="more_options_in_top_app_bar" maxLength="41">Move \'More options\' to top app bar</string>
-    <string name="more_options_in_top_app_bar_summ" maxLength="100">Display the overflow options menu in the top app bar instead of the bottom toolbar</string>
+    <string name="answer_buttons_layout" maxLength="41">Answer buttons layout</string>
+    <string name="answer_buttons_layout_floating" maxLength="41" comment="Answer buttons are in a toolbar floating over the card"
+        >Floating</string>
+    <string name="answer_buttons_layout_docked" maxLength="41" comment="Answer buttons are in a toolbar docked to the bottom of the screen, below the card"
+        >Docked</string>
+    <string name="answer_buttons_layout_docked_grid" maxLength="41" comment="Answer buttons are docked below the card in a large 2 by 2 grid when there is enough vertical space"
+        >Docked (2×2)</string>
+    <string name="more_options_position" maxLength="41">\'More options\' position</string>
+    <string name="more_options_position_start" maxLength="41" comment="The 'More options' button is placed before the answer buttons (on the left in left-to-right languages)"
+        >Before the answer buttons</string>
+    <string name="more_options_position_end" maxLength="41" comment="The 'More options' button is placed after the answer buttons (on the right in left-to-right languages)"
+        >After the answer buttons</string>
+    <string name="more_options_position_top_app_bar" maxLength="41">Top app bar</string>
     <string name="hide_hard_and_easy" maxLength="41">Hide ‘Hard’ and ‘Easy’ buttons</string>
     <string name="reviewer_frame_style" maxLength="41">Frame style</string>
     <string name="reviewer_frame_style_card" maxLength="41" comment="Style name of the 'Card' card frame of the Study Screen"

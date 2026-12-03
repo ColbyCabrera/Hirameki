@@ -4,7 +4,6 @@
 package com.ichi2.anki.reviewer.compose
 
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,60 +17,81 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalFloatingToolbar
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MaterialTheme.motionScheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import anki.scheduler.CardAnswer
 import com.ichi2.anki.R
-import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
 import com.ichi2.anki.ui.compose.theme.LocalAnkiColors
 
+/*
+ * The controls inside the answer bar: 'Show answer', the rating buttons, 'More options' and the
+ * type-in field. Floating and docked bars each pick their own presentation while sharing colors,
+ * haptics, and input handling.
+ */
+
 private object AnswerButtonsConstants {
-    val ColumnSpacing = 12.dp
     val TextFieldBorderWidth = 2.dp
-    const val TEXT_FIELD_MAX_WIDTH_FRACTION = 0.8f
+    val SubmitIconEndPadding = 4.dp
     val ToolbarIconHeight = 48.dp
-    val MainButtonHeight = 56.dp
-    val RatingButtonGroupSpacing = 2.dp
-    val ExpandedButtonHorizontalPadding = 24.dp
+    val MainButtonHeight = ButtonDefaults.MediumContainerHeight // 56.dp
+    val GridButtonHeight = 64.dp
+    val ConnectedButtonSpacing = 2.dp
+    val StandardButtonSpacing = 8.dp
+    val GridShowAnswerHeight = ButtonDefaults.ExtraLargeContainerHeight // 136.dp = 64 + 8 + 64
+    val WidenedShowAnswerExtraPadding = 24.dp
     val PressedAnimationExtraPadding = 4.dp
-    val BadgeBottomPadding = 6.dp
-    val AdjustedBadgeBottomPadding = 2.dp
-    val AdjustedTextTopPadding = 14.dp
-    val AdjustedButtonHorizontalPadding = 28.dp
+    val OverlappingBadgeButtonBottomPadding = 6.dp
+    val InsideBadgeBottomPadding = 2.dp
+    val InsideBadgeTextTopPadding = 14.dp
+    val WidenedRatingButtonHorizontalPadding = 28.dp
+    val DockedRowVerticalPadding = 6.dp
+    val DockedGridVerticalPadding = 8.dp
+    val DockedRowButtonPadding = PaddingValues(horizontal = 6.dp, vertical = DockedRowVerticalPadding)
+    val DockedGridButtonPadding = PaddingValues(horizontal = 12.dp, vertical = DockedGridVerticalPadding)
+    val MinAutoSizeFontSize = 9.sp
 }
 
 private val ratings =
@@ -82,102 +102,107 @@ private val ratings =
         R.string.ease_button_easy to CardAnswer.Rating.EASY,
     )
 
-@Composable
-fun AnswerButtons(
-    modifier: Modifier = Modifier,
-    isAnswerShown: Boolean,
-    showButtonBadges: Boolean,
-    colorizeAnswerButtons: Boolean = false,
-    showTypeInAnswer: Boolean,
-    typedAnswer: String,
-    onTypedAnswerChanged: (String) -> Unit,
-    onShowAnswer: () -> Unit,
-    onRateCard: (CardAnswer.Rating) -> Unit,
-    nextTimes: List<String>,
-    moreOptionsInTopAppBar: Boolean = false,
-    onMoreOptionsClick: () -> Unit,
-    typedAnswerIsNumber: Boolean = false,
-) {
-    val adjustButtonStylesForBadges = showButtonBadges && moreOptionsInTopAppBar
+private fun ratingContentDescription(
+    label: String,
+    nextTime: String,
+): String = if (nextTime.isNotEmpty()) "$label, $nextTime" else label
 
-    Column(
-        modifier = modifier.imePadding(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.ColumnSpacing),
-    ) {
-        if (showTypeInAnswer) {
-            AnswerTypeInTextField(
-                typedAnswer = typedAnswer,
-                isNumber = typedAnswerIsNumber,
-                onTypedAnswerChanged = onTypedAnswerChanged,
-                isAnswerShown = isAnswerShown,
-                onShowAnswer = onShowAnswer,
+@Composable
+internal fun MoreOptionsButton(
+    onClick: () -> Unit,
+    tonalContainer: Boolean = false,
+) {
+    if (tonalContainer) {
+        FilledIconButton(
+            onClick = onClick,
+            shapes = IconButtonDefaults.shapes(),
+            colors =
+                IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+        ) {
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = stringResource(R.string.more_options),
             )
         }
-
-        HorizontalFloatingToolbar(
-            expanded = true,
-            colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+    } else {
+        IconButton(
+            onClick = onClick,
+            shapes = IconButtonDefaults.shapes(),
+            modifier = Modifier.height(AnswerButtonsConstants.ToolbarIconHeight),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!moreOptionsInTopAppBar) {
-                    IconButton(
-                        onClick = onMoreOptionsClick,
-                        modifier = Modifier.height(AnswerButtonsConstants.ToolbarIconHeight),
-                    ) {
-                        Icon(
-                            Icons.Filled.MoreVert,
-                            contentDescription = stringResource(R.string.more_options),
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier.animateContentSize(motionScheme.fastSpatialSpec()),
-                ) {
-                    if (!isAnswerShown) {
-                        ShowAnswerButton(
-                            moreOptionsInTopAppBar = moreOptionsInTopAppBar,
-                            onShowAnswer = onShowAnswer,
-                        )
-                    } else {
-                        RatingButtons(
-                            showButtonBadges = showButtonBadges,
-                            colorizeAnswerButtons = colorizeAnswerButtons,
-                            adjustButtonStylesForBadges = adjustButtonStylesForBadges,
-                            onRateCard = onRateCard,
-                            nextTimes = nextTimes,
-                        )
-                    }
-                }
-            }
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = stringResource(R.string.more_options),
+            )
         }
     }
 }
 
 @Composable
-private fun AnswerTypeInTextField(
+internal fun TypeInAnswerField(
     typedAnswer: String,
     isNumber: Boolean,
     onTypedAnswerChanged: (String) -> Unit,
     isAnswerShown: Boolean,
     onShowAnswer: () -> Unit,
+    modifier: Modifier = Modifier,
+    showSubmitButton: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val submitAnswer = {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        if (!isAnswerShown) {
+            onShowAnswer()
+        }
+    }
+
+    LaunchedEffect(isAnswerShown) {
+        if (isAnswerShown) {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }
+    }
 
     TextField(
         value = typedAnswer,
         onValueChange = onTypedAnswerChanged,
         label = { Text(stringResource(R.string.type_in_the_answer)) },
+        trailingIcon =
+            if (showSubmitButton && !isAnswerShown) {
+                {
+                    FilledIconButton(
+                        onClick = submitAnswer,
+                        shapes = IconButtonDefaults.shapes(),
+                        modifier = Modifier.padding(end = AnswerButtonsConstants.SubmitIconEndPadding),
+                        colors =
+                            IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                    ) {
+                        Icon(
+                            Icons.Filled.Check,
+                            contentDescription = stringResource(R.string.show_answer),
+                        )
+                    }
+                }
+            } else {
+                null
+            },
         modifier =
-            Modifier
-                .fillMaxWidth(AnswerButtonsConstants.TEXT_FIELD_MAX_WIDTH_FRACTION)
-                .border(
-                    AnswerButtonsConstants.TextFieldBorderWidth,
-                    if (isFocused) MaterialTheme.colorScheme.tertiary else Color.Transparent,
-                    MaterialTheme.shapes.extraLargeIncreased,
-                ),
-        shape = MaterialTheme.shapes.extraLargeIncreased,
+            modifier.border(
+                AnswerButtonsConstants.TextFieldBorderWidth,
+                if (isFocused) MaterialTheme.colorScheme.tertiary else Color.Transparent,
+                MaterialTheme.shapes.large,
+            ),
+        shape = MaterialTheme.shapes.large,
         interactionSource = interactionSource,
         readOnly = isAnswerShown,
         singleLine = true,
@@ -191,28 +216,22 @@ private fun AnswerTypeInTextField(
                 keyboardType = if (isNumber) KeyboardType.Decimal else KeyboardType.Unspecified,
                 imeAction = ImeAction.Done,
             ),
-        keyboardActions =
-            KeyboardActions(onDone = {
-                if (!isAnswerShown) {
-                    onShowAnswer()
-                }
-            }),
+        keyboardActions = KeyboardActions(onDone = { submitAnswer() }),
     )
 }
 
 @Composable
-private fun ShowAnswerButton(
-    moreOptionsInTopAppBar: Boolean,
+internal fun FloatingShowAnswerButton(
+    widened: Boolean,
     onShowAnswer: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val baseHorizontalPadding =
-        ButtonDefaults.MediumContentPadding.calculateLeftPadding(
-            layoutDirection = LocalLayoutDirection.current,
-        ) + if (moreOptionsInTopAppBar) AnswerButtonsConstants.ExpandedButtonHorizontalPadding else 0.dp
-
+        ButtonDefaults.MediumContentPadding.calculateLeftPadding(LocalLayoutDirection.current) +
+            if (widened) AnswerButtonsConstants.WidenedShowAnswerExtraPadding else 0.dp
     val horizontalPadding by animateDpAsState(
         if (isPressed) baseHorizontalPadding + AnswerButtonsConstants.PressedAnimationExtraPadding else baseHorizontalPadding,
         motionScheme.fastSpatialSpec(),
@@ -224,14 +243,10 @@ private fun ShowAnswerButton(
             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             onShowAnswer()
         },
-        modifier = Modifier.height(AnswerButtonsConstants.MainButtonHeight),
+        modifier = modifier.height(AnswerButtonsConstants.MainButtonHeight),
         interactionSource = interactionSource,
         contentPadding = PaddingValues(horizontal = horizontalPadding),
-        colors =
-            ButtonDefaults.buttonColors(
-                MaterialTheme.colorScheme.primary,
-                MaterialTheme.colorScheme.onPrimary,
-            ),
+        colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary),
     ) {
         Text(
             text = stringResource(R.string.show_answer),
@@ -241,19 +256,71 @@ private fun ShowAnswerButton(
     }
 }
 
+/**
+ * Full-width 'Show answer' button for docked layouts. Its minimum height matches the rating
+ * controls at every font scale so flipping to the answer side doesn't resize the card above it.
+ */
 @Composable
-private fun RatingButtons(
-    showButtonBadges: Boolean,
-    colorizeAnswerButtons: Boolean,
-    adjustButtonStylesForBadges: Boolean,
-    onRateCard: (CardAnswer.Rating) -> Unit,
+internal fun DockedShowAnswerButton(
+    isGrid: Boolean,
+    showLabels: Boolean,
+    onShowAnswer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val view = LocalView.current
+    val buttonHeight = dockedRatingButtonMinHeight(isGrid = isGrid, showLabels = showLabels)
+    val minHeight = if (isGrid) buttonHeight * 2 + AnswerButtonsConstants.StandardButtonSpacing else buttonHeight
+    val shapeHeight = if (isGrid) AnswerButtonsConstants.GridShowAnswerHeight else AnswerButtonsConstants.MainButtonHeight
+    val textStyle =
+        if (isGrid) {
+            MaterialTheme.typography.titleLargeEmphasized
+        } else {
+            MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+        }
+
+    Button(
+        onClick = {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            onShowAnswer()
+        },
+        shapes = ButtonDefaults.shapesFor(shapeHeight),
+        modifier = modifier.fillMaxWidth().height(minHeight),
+        colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary),
+    ) {
+        Text(
+            text = stringResource(R.string.show_answer),
+            style = textStyle,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            autoSize =
+                TextAutoSize.StepBased(
+                    minFontSize = AnswerButtonsConstants.MinAutoSizeFontSize,
+                    maxFontSize = textStyle.fontSize,
+                ),
+        )
+    }
+}
+
+/**
+ * Connected pill rating buttons with difficulty badges, used inside the floating toolbar.
+ */
+@Composable
+internal fun FloatingRatingButtons(
     nextTimes: List<String>,
+    showBadges: Boolean,
+    badgesInside: Boolean,
+    colorize: Boolean,
+    onRateCard: (CardAnswer.Rating) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
     val ratingColors = LocalAnkiColors.current.ratings
+    val widened = showBadges && badgesInside
 
     ButtonGroup(
-        horizontalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.RatingButtonGroupSpacing),
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.ConnectedButtonSpacing),
         overflowIndicator = { },
     ) {
         ratings.forEachIndexed { index, (labelResId, rating) ->
@@ -262,22 +329,25 @@ private fun RatingButtons(
                     val interactionSource = remember { MutableInteractionSource() }
                     val labelText = stringResource(labelResId)
                     val nextTime = nextTimes.getOrElse(index) { "" }
+                    val description = ratingContentDescription(labelText, nextTime)
                     val tonalRole = ratingColors.forRating(rating)
-
-                    val (buttonContainerColor, buttonContentColor) =
-                        if (colorizeAnswerButtons) {
-                            tonalRole.colorContainer to tonalRole.onColorContainer
+                    val (badgeContainerColor, badgeContentColor) =
+                        if (colorize) {
+                            tonalRole.color to tonalRole.onColor
                         } else {
-                            MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+                            MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
                         }
+                    val shape =
+                        when (index) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShape
+                            ratings.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShape
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes().shape
+                        }
+                    val bottomPadding: Dp =
+                        if (showBadges && !badgesInside) AnswerButtonsConstants.OverlappingBadgeButtonBottomPadding else 0.dp
 
                     Box(
-                        modifier =
-                            Modifier
-                                .animateWidth(interactionSource)
-                                .semantics {
-                                    contentDescription = "$labelText, $nextTime"
-                                },
+                        modifier = Modifier.animateWidth(interactionSource),
                         contentAlignment = Alignment.BottomCenter,
                     ) {
                         Button(
@@ -285,66 +355,51 @@ private fun RatingButtons(
                                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                 onRateCard(rating)
                             },
+                            shapes = ButtonDefaults.shapes(shape = shape, pressedShape = shape),
                             modifier =
                                 Modifier
                                     .height(AnswerButtonsConstants.MainButtonHeight)
                                     .fillMaxWidth()
-                                    .then(
-                                        if (showButtonBadges && !adjustButtonStylesForBadges) {
-                                            Modifier.padding(bottom = AnswerButtonsConstants.BadgeBottomPadding)
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
+                                    .padding(bottom = bottomPadding)
+                                    .semantics { contentDescription = description },
                             contentPadding =
-                                if (adjustButtonStylesForBadges) {
-                                    PaddingValues(horizontal = AnswerButtonsConstants.AdjustedButtonHorizontalPadding)
+                                if (widened) {
+                                    PaddingValues(horizontal = AnswerButtonsConstants.WidenedRatingButtonHorizontalPadding)
                                 } else {
                                     ButtonDefaults.ExtraSmallContentPadding
                                 },
-                            shape =
-                                when (index) {
-                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShape
-                                    ratings.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShape
-                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes().shape
-                                },
                             interactionSource = interactionSource,
-                            colors =
-                                ButtonDefaults.buttonColors(
-                                    containerColor = buttonContainerColor,
-                                    contentColor = buttonContentColor,
-                                ),
+                            colors = ratingButtonColors(rating, colorize),
                         ) {
                             Text(
                                 modifier =
-                                    if (adjustButtonStylesForBadges) {
-                                        Modifier
-                                            .fillMaxHeight()
-                                            .padding(top = AnswerButtonsConstants.AdjustedTextTopPadding)
-                                    } else {
-                                        Modifier
-                                    },
+                                    Modifier
+                                        .clearAndSetSemantics {}
+                                        .then(
+                                            if (widened) {
+                                                Modifier.fillMaxHeight().padding(top = AnswerButtonsConstants.InsideBadgeTextTopPadding)
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
                                 text = nextTime,
                                 softWrap = false,
                                 overflow = TextOverflow.Visible,
                             )
                         }
 
-                        if (showButtonBadges) {
-                            val (badgeContainerColor, badgeContentColor) =
-                                if (colorizeAnswerButtons) {
-                                    tonalRole.color to tonalRole.onColor
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-                                }
-
+                        if (showBadges) {
                             Badge(
                                 modifier =
-                                    if (adjustButtonStylesForBadges) {
-                                        Modifier.padding(bottom = AnswerButtonsConstants.AdjustedBadgeBottomPadding)
-                                    } else {
-                                        Modifier
-                                    },
+                                    Modifier
+                                        .clearAndSetSemantics {}
+                                        .then(
+                                            if (badgesInside) {
+                                                Modifier.padding(bottom = AnswerButtonsConstants.InsideBadgeBottomPadding)
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
                                 containerColor = badgeContainerColor,
                                 contentColor = badgeContentColor,
                             ) {
@@ -363,176 +418,199 @@ private fun RatingButtons(
     }
 }
 
-@Preview(name = "Show Answer", showBackground = true)
+/**
+ * Separate full-width rating buttons for the docked bar: either a 1×4 [ButtonGroup] row with
+ * neighbor-pushing press physics or a 2×2 grid of larger expressive buttons.
+ */
 @Composable
-fun AnswerButtonsShowAnswerPreview() {
-    AnkiDroidTheme {
-        AnswerButtons(
-            isAnswerShown = false,
-            showButtonBadges = true,
-            colorizeAnswerButtons = false,
-            showTypeInAnswer = false,
-            typedAnswer = "",
-            onTypedAnswerChanged = {},
-            onShowAnswer = {},
-            onRateCard = {},
-            nextTimes = emptyList(),
-            onMoreOptionsClick = {},
-        )
+internal fun DockedRatingButtons(
+    nextTimes: List<String>,
+    showLabels: Boolean,
+    colorize: Boolean,
+    isGrid: Boolean,
+    onRateCard: (CardAnswer.Rating) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val minHeight = dockedRatingButtonMinHeight(isGrid = isGrid, showLabels = showLabels)
+    if (isGrid) {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.StandardButtonSpacing),
+        ) {
+            repeat(2) { row ->
+                val rowStart = row * 2
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.StandardButtonSpacing),
+                ) {
+                    for (index in rowStart until rowStart + 2) {
+                        val (labelResId, rating) = ratings[index]
+                        DockedRatingButton(
+                            rating = rating,
+                            labelText = stringResource(labelResId),
+                            nextTime = nextTimes.getOrElse(index) { "" },
+                            showLabel = showLabels,
+                            colorize = colorize,
+                            isGrid = true,
+                            minHeight = minHeight,
+                            onRateCard = onRateCard,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        ButtonGroup(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.StandardButtonSpacing),
+            overflowIndicator = { },
+        ) {
+            ratings.forEachIndexed { index, (labelResId, rating) ->
+                customItem(
+                    buttonGroupContent = {
+                        val interactionSource = remember { MutableInteractionSource() }
+                        DockedRatingButton(
+                            rating = rating,
+                            labelText = stringResource(labelResId),
+                            nextTime = nextTimes.getOrElse(index) { "" },
+                            showLabel = showLabels,
+                            colorize = colorize,
+                            isGrid = false,
+                            minHeight = minHeight,
+                            onRateCard = onRateCard,
+                            interactionSource = interactionSource,
+                            modifier = Modifier.weight(1f).animateWidth(interactionSource),
+                        )
+                    },
+                    menuContent = {},
+                )
+            }
+        }
     }
 }
 
-@Preview(name = "Rating Buttons (Default)", showBackground = true)
 @Composable
-fun AnswerButtonsRatingPreview() {
-    AnkiDroidTheme {
-        AnswerButtons(
-            isAnswerShown = true,
-            showButtonBadges = true,
-            colorizeAnswerButtons = false,
-            showTypeInAnswer = false,
-            typedAnswer = "",
-            onTypedAnswerChanged = {},
-            onShowAnswer = {},
-            onRateCard = {},
-            nextTimes = listOf("1m", "2d", "4d", "7d"),
-            onMoreOptionsClick = {},
-        )
+private fun dockedRatingButtonMinHeight(
+    isGrid: Boolean,
+    showLabels: Boolean,
+): Dp {
+    val baseHeight = if (isGrid) AnswerButtonsConstants.GridButtonHeight else AnswerButtonsConstants.MainButtonHeight
+    val verticalPadding = if (isGrid) AnswerButtonsConstants.DockedGridVerticalPadding else AnswerButtonsConstants.DockedRowVerticalPadding
+    val intervalStyle = if (isGrid) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium
+    val labelStyle = if (isGrid) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.labelLarge
+    val textHeight =
+        with(LocalDensity.current) {
+            if (showLabels) {
+                intervalStyle.lineHeight.toDp() + labelStyle.lineHeight.toDp()
+            } else {
+                labelStyle.lineHeight.toDp()
+            }
+        }
+    return maxOf(baseHeight, textHeight + verticalPadding * 2)
+}
+
+@Composable
+private fun DockedRatingButton(
+    rating: CardAnswer.Rating,
+    labelText: String,
+    nextTime: String,
+    showLabel: Boolean,
+    colorize: Boolean,
+    isGrid: Boolean,
+    minHeight: Dp,
+    onRateCard: (CardAnswer.Rating) -> Unit,
+    modifier: Modifier = Modifier,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+) {
+    val view = LocalView.current
+    val shapeHeight = if (isGrid) AnswerButtonsConstants.GridButtonHeight else AnswerButtonsConstants.MainButtonHeight
+    val contentPadding = if (isGrid) AnswerButtonsConstants.DockedGridButtonPadding else AnswerButtonsConstants.DockedRowButtonPadding
+    val intervalStyle = if (isGrid) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium
+    val labelStyle =
+        if (isGrid) {
+            MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+        } else {
+            MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+        }
+    val description = ratingContentDescription(labelText, nextTime)
+
+    Button(
+        onClick = {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            onRateCard(rating)
+        },
+        shapes = ButtonDefaults.shapesFor(shapeHeight),
+        modifier =
+            modifier
+                .height(minHeight)
+                .fillMaxWidth()
+                .semantics { contentDescription = description },
+        contentPadding = contentPadding,
+        interactionSource = interactionSource,
+        colors = ratingButtonColors(rating, colorize),
+    ) {
+        if (showLabel) {
+            Column(
+                modifier = Modifier.clearAndSetSemantics {},
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (nextTime.isNotEmpty()) {
+                    Text(
+                        text = nextTime,
+                        style = intervalStyle,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        autoSize =
+                            TextAutoSize.StepBased(
+                                minFontSize = AnswerButtonsConstants.MinAutoSizeFontSize,
+                                maxFontSize = intervalStyle.fontSize,
+                            ),
+                    )
+                }
+                Text(
+                    text = labelText,
+                    style = labelStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize =
+                        TextAutoSize.StepBased(
+                            minFontSize = AnswerButtonsConstants.MinAutoSizeFontSize,
+                            maxFontSize = labelStyle.fontSize,
+                        ),
+                )
+            }
+        } else {
+            Text(
+                modifier = Modifier.clearAndSetSemantics {},
+                text = nextTime,
+                style = labelStyle,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                autoSize =
+                    TextAutoSize.StepBased(
+                        minFontSize = AnswerButtonsConstants.MinAutoSizeFontSize,
+                        maxFontSize = labelStyle.fontSize,
+                    ),
+            )
+        }
     }
 }
 
-@Preview(name = "Rating Buttons (Colorized Harmonized)", showBackground = true)
 @Composable
-fun AnswerButtonsColorizedRatingPreview() {
-    AnkiDroidTheme {
-        AnswerButtons(
-            isAnswerShown = true,
-            showButtonBadges = true,
-            colorizeAnswerButtons = true,
-            showTypeInAnswer = false,
-            typedAnswer = "",
-            onTypedAnswerChanged = {},
-            onShowAnswer = {},
-            onRateCard = {},
-            nextTimes = listOf("1m", "2d", "4d", "7d"),
-            onMoreOptionsClick = {},
-        )
-    }
-}
-
-@Preview(name = "Rating Buttons (Colorized, No Badges)", showBackground = true)
-@Composable
-fun AnswerButtonsColorizedNoBadgesPreview() {
-    AnkiDroidTheme {
-        AnswerButtons(
-            isAnswerShown = true,
-            showButtonBadges = false,
-            colorizeAnswerButtons = true,
-            showTypeInAnswer = false,
-            typedAnswer = "",
-            onTypedAnswerChanged = {},
-            onShowAnswer = {},
-            onRateCard = {},
-            nextTimes = listOf("1m", "2d", "4d", "7d"),
-            onMoreOptionsClick = {},
-        )
-    }
-}
-
-@Preview(name = "Rating Buttons (No Feedback)", showBackground = true)
-@Composable
-fun AnswerButtonsNoFeedbackPreview() {
-    AnkiDroidTheme {
-        AnswerButtons(
-            isAnswerShown = true,
-            showButtonBadges = false,
-            colorizeAnswerButtons = false,
-            showTypeInAnswer = false,
-            typedAnswer = "",
-            onTypedAnswerChanged = {},
-            onShowAnswer = {},
-            onRateCard = {},
-            nextTimes = listOf("1m", "2d", "4d", "7d"),
-            onMoreOptionsClick = {},
-        )
-    }
-}
-
-@Preview(name = "Type In Answer", showBackground = true)
-@Composable
-fun AnswerButtonsTypeInPreview() {
-    AnkiDroidTheme {
-        AnswerButtons(
-            isAnswerShown = false,
-            showButtonBadges = true,
-            colorizeAnswerButtons = false,
-            showTypeInAnswer = true,
-            typedAnswer = "Typed Answer",
-            onTypedAnswerChanged = {},
-            onShowAnswer = {},
-            onRateCard = {},
-            nextTimes = emptyList(),
-            onMoreOptionsClick = {},
-        )
-    }
-}
-
-@Preview(name = "Expanded Rating Buttons (More Options in Top Bar)", showBackground = true)
-@Composable
-fun AnswerButtonsExpandedRatingPreview() {
-    AnkiDroidTheme {
-        AnswerButtons(
-            isAnswerShown = true,
-            showButtonBadges = true,
-            colorizeAnswerButtons = false,
-            showTypeInAnswer = false,
-            typedAnswer = "",
-            onTypedAnswerChanged = {},
-            onShowAnswer = {},
-            onRateCard = {},
-            nextTimes = listOf("1m", "2d", "4d", "7d"),
-            moreOptionsInTopAppBar = true,
-            onMoreOptionsClick = {},
-        )
-    }
-}
-
-@Preview(name = "Expanded Colorized Rating Buttons", showBackground = true)
-@Composable
-fun AnswerButtonsExpandedColorizedRatingPreview() {
-    AnkiDroidTheme {
-        AnswerButtons(
-            isAnswerShown = true,
-            showButtonBadges = true,
-            colorizeAnswerButtons = true,
-            showTypeInAnswer = false,
-            typedAnswer = "",
-            onTypedAnswerChanged = {},
-            onShowAnswer = {},
-            onRateCard = {},
-            nextTimes = listOf("1m", "2d", "4d", "7d"),
-            moreOptionsInTopAppBar = true,
-            onMoreOptionsClick = {},
-        )
-    }
-}
-
-@Preview(name = "Expanded Show Answer (More Options in Top Bar)", showBackground = true)
-@Composable
-fun AnswerButtonsExpandedShowAnswerPreview() {
-    AnkiDroidTheme {
-        AnswerButtons(
-            isAnswerShown = false,
-            showButtonBadges = true,
-            colorizeAnswerButtons = false,
-            showTypeInAnswer = false,
-            typedAnswer = "",
-            onTypedAnswerChanged = {},
-            onShowAnswer = {},
-            onRateCard = {},
-            nextTimes = emptyList(),
-            moreOptionsInTopAppBar = true,
-            onMoreOptionsClick = {},
-        )
-    }
+private fun ratingButtonColors(
+    rating: CardAnswer.Rating,
+    colorize: Boolean,
+): ButtonColors {
+    val (container, content) =
+        if (colorize) {
+            val role = LocalAnkiColors.current.ratings.forRating(rating)
+            role.colorContainer to role.onColorContainer
+        } else {
+            MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+        }
+    return ButtonDefaults.buttonColors(containerColor = container, contentColor = content)
 }

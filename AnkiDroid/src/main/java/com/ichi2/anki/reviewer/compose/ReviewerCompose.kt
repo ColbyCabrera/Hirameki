@@ -34,7 +34,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingToolbarDefaults.ScreenOffset
+import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +68,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -93,11 +94,11 @@ import com.ichi2.anki.pages.PostRequestBridge
 import com.ichi2.anki.reviewer.AnswerFeedback
 import com.ichi2.anki.reviewer.ReviewerEffect
 import com.ichi2.anki.reviewer.ReviewerEvent
+import com.ichi2.anki.reviewer.ReviewerState
 import com.ichi2.anki.reviewer.ReviewerViewModel
 import com.ichi2.anki.reviewer.VoicePlaybackViewModel
 import com.ichi2.anki.scheduling.SetDueDateViewModel
 import com.ichi2.anki.servicelayer.getFSRSStatus
-import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.showThemedToast
 import com.ichi2.anki.ui.windows.reviewer.whiteboard.ToolbarAlignment
 import com.ichi2.anki.ui.windows.reviewer.whiteboard.WhiteboardViewModel
@@ -109,7 +110,21 @@ import timber.log.Timber
 import kotlin.time.Duration.Companion.milliseconds
 
 private val WhiteboardToolbarWidth = 56.dp
-private val WhiteboardBottomBarOffset = 48.dp
+
+/** Space between the answer bar and the whiteboard toolbar above it. */
+private val WhiteboardToolbarGap = 8.dp
+
+/** Space between the answer bar and the voice playback toolbar above it. */
+private val VoicePlaybackToolbarGap = 16.dp
+
+/** Space between the answer bar and a snackbar above it. */
+private val SnackbarGap = 16.dp
+
+/** Space between the answer bar and the end of the card's content, once scrolled to the end. */
+private val CardEndSpacing = 16.dp
+
+/** Radius of the inverted corners where the card meets the reviewer's frame. */
+private val CardFrameCornerRadius = 32.dp
 private const val ANSWER_INDICATOR_DURATION = 1000L
 
 // You can rename this class to be more descriptive
@@ -185,12 +200,13 @@ fun ReviewerContent(
     var brushIndexToRemove by remember { mutableStateOf<Int?>(null) }
     var pendingDeleteCardId by rememberSaveable { mutableStateOf<CardId?>(null) }
     var missingUserActionNumber by rememberSaveable { mutableStateOf<String?>(null) }
-    var toolbarHeight by remember { mutableIntStateOf(0) }
+    val appearance = state.answerButtonsAppearance
+    var floatingBarHeight by remember { mutableIntStateOf(0) }
     var whiteboardToolbarHeight by remember { mutableIntStateOf(0) }
-    val toolbarHeightDp = with(LocalDensity.current) { toolbarHeight.toDp() }
+    val floatingBarHeightDp = with(LocalDensity.current) { floatingBarHeight.toDp() }
     val whiteboardToolbarHeightDp = with(LocalDensity.current) { whiteboardToolbarHeight.toDp() }
-    val totalBottomPadding =
-        toolbarHeightDp + (if (state.isWhiteboardEnabled) whiteboardToolbarHeightDp + 8.dp else 0.dp)
+    val floatingBarClearance =
+        if (appearance.isDocked) 0.dp else floatingBarHeightDp + FloatingToolbarDefaults.ScreenOffset
     val context = LocalContext.current
     val currentContext by rememberUpdatedState(context)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -318,11 +334,13 @@ fun ReviewerContent(
         )
     }
 
+    val answerBarState = state.toAnswerBarState()
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(snackbarHost = {
             SnackbarHost(
                 snackbarHostState,
-                modifier = Modifier.padding(bottom = toolbarHeightDp + 32.dp),
+                modifier = Modifier.padding(bottom = floatingBarClearance + SnackbarGap),
             ) { data ->
                 Snackbar(
                     snackbarData = data,
@@ -343,10 +361,24 @@ fun ReviewerContent(
                 onToggleMark = { viewModel.onEvent(ReviewerEvent.ToggleMark) },
                 onSetFlag = { viewModel.onEvent(ReviewerEvent.SetFlag(it)) },
                 isAnswerShown = state.isAnswerShown,
-                showMoreOptions = Prefs.moreOptionsInTopAppBar,
+                showMoreOptions = appearance.moreOptionsInTopAppBar,
                 onMoreOptionsClick = { showBottomSheet = true },
             ) { viewModel.onEvent(ReviewerEvent.UnanswerCard) }
+        }, bottomBar = {
+            if (appearance.isDocked) {
+                AnswerBar(
+                    state = answerBarState,
+                    appearance = appearance,
+                    onShowAnswer = { viewModel.onEvent(ReviewerEvent.ShowAnswer) },
+                    onRateCard = { viewModel.onEvent(ReviewerEvent.RateCard(it)) },
+                    onTypedAnswerChanged = { viewModel.onEvent(ReviewerEvent.OnTypedAnswerChanged(it)) },
+                    onMoreOptionsClick = { showBottomSheet = true },
+                )
+            }
         }) { paddingValues ->
+            val bottomInset = paddingValues.calculateBottomPadding()
+            val cardBottomPadding = if (appearance.isDocked) bottomInset else 0.dp
+            val answerBarOverCard = if (appearance.isDocked) 0.dp else floatingBarClearance + bottomInset
             Box(
                 modifier =
                     Modifier
@@ -356,13 +388,14 @@ fun ReviewerContent(
                             top = paddingValues.calculateTopPadding(),
                             start = paddingValues.calculateStartPadding(layoutDirection),
                             end = paddingValues.calculateEndPadding(layoutDirection),
+                            bottom = cardBottomPadding,
                         ),
             ) {
                 Box(
                     modifier = Modifier.background(MaterialTheme.colorScheme.background),
                 ) {
                     val invertedTopCornersShape =
-                        remember { InvertedTopCornersShape(cornerRadius = 32.dp) }
+                        remember { InvertedTopCornersShape(cornerRadius = CardFrameCornerRadius) }
 
                     Surface(
                         modifier =
@@ -390,7 +423,7 @@ fun ReviewerContent(
                         onLinkClick = {
                             viewModel.onEvent(ReviewerEvent.LinkClicked(it))
                         },
-                        toolbarHeight = (toolbarHeightDp + WhiteboardBottomBarOffset).value.toInt(),
+                        toolbarHeight = (answerBarOverCard + CardEndSpacing).value.toInt(),
                         isWebViewFocusableInTouchMode = viewModel.typeAnswer.useInputTag,
                         postRequestBridge = postRequestBridge,
                     )
@@ -402,7 +435,8 @@ fun ReviewerContent(
                         // Canvas padding based on toolbar alignment
                         val canvasPadding =
                             when (toolbarAlignment) {
-                                ToolbarAlignment.BOTTOM -> Modifier.padding(bottom = totalBottomPadding + WhiteboardBottomBarOffset)
+                                ToolbarAlignment.BOTTOM ->
+                                    Modifier.padding(bottom = answerBarOverCard + WhiteboardToolbarGap + whiteboardToolbarHeightDp)
                                 ToolbarAlignment.LEFT -> Modifier.padding(start = WhiteboardToolbarWidth)
                                 ToolbarAlignment.RIGHT -> Modifier.padding(end = WhiteboardToolbarWidth)
                             }
@@ -421,9 +455,11 @@ fun ReviewerContent(
                         val toolbarPadding =
                             when (toolbarAlignment) {
                                 ToolbarAlignment.BOTTOM ->
-                                    Modifier
-                                        .offset(y = -ScreenOffset - toolbarHeightDp - 8.dp)
-                                        .padding(bottom = paddingValues.calculateBottomPadding())
+                                    Modifier.padding(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        bottom = answerBarOverCard + WhiteboardToolbarGap,
+                                    )
 
                                 ToolbarAlignment.LEFT ->
                                     Modifier.padding(
@@ -482,36 +518,39 @@ fun ReviewerContent(
                                 modifier =
                                     Modifier
                                         .align(Alignment.BottomCenter)
-                                        .offset(y = -ScreenOffset - toolbarHeightDp - 16.dp)
-                                        .padding(bottom = paddingValues.calculateBottomPadding()),
+                                        .padding(bottom = answerBarOverCard + VoicePlaybackToolbarGap),
                             )
                         }
                     }
 
-                    AnswerButtons(
-                        modifier =
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .offset(y = -ScreenOffset)
-                                .padding(bottom = paddingValues.calculateBottomPadding())
-                                .onSizeChanged { toolbarHeight = it.height },
-                        isAnswerShown = state.isAnswerShown,
-                        showButtonBadges = state.showAnswerButtonBadges,
-                        colorizeAnswerButtons = state.colorizeAnswerButtons,
-                        showTypeInAnswer = state.showTypeInAnswer,
-                        typedAnswer = state.typedAnswer,
-                        typedAnswerIsNumber = state.typedAnswerIsNumber,
-                        onTypedAnswerChanged = {
-                            viewModel.onEvent(
-                                ReviewerEvent.OnTypedAnswerChanged(it),
-                            )
-                        },
-                        onShowAnswer = { viewModel.onEvent(ReviewerEvent.ShowAnswer) },
-                        onRateCard = { viewModel.onEvent(ReviewerEvent.RateCard(it)) },
-                        nextTimes = state.nextTimes,
-                        moreOptionsInTopAppBar = Prefs.moreOptionsInTopAppBar,
-                        onMoreOptionsClick = { showBottomSheet = true },
-                    )
+                    if (appearance.isDocked) {
+                        // The card ends above the docked bar: round its bottom corners into the frame
+                        Box(
+                            modifier =
+                                Modifier
+                                    .align(Alignment.BottomStart)
+                                    .zIndex(1F)
+                                    .height(CardFrameCornerRadius)
+                                    .fillMaxWidth()
+                                    .graphicsLayer { rotationZ = 180f }
+                                    .background(MaterialTheme.colorScheme.surfaceContainer, invertedTopCornersShape),
+                        )
+                    } else {
+                        AnswerBar(
+                            state = answerBarState,
+                            appearance = appearance,
+                            onShowAnswer = { viewModel.onEvent(ReviewerEvent.ShowAnswer) },
+                            onRateCard = { viewModel.onEvent(ReviewerEvent.RateCard(it)) },
+                            onTypedAnswerChanged = { viewModel.onEvent(ReviewerEvent.OnTypedAnswerChanged(it)) },
+                            onMoreOptionsClick = { showBottomSheet = true },
+                            modifier =
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .offset(y = -FloatingToolbarDefaults.ScreenOffset)
+                                    .padding(bottom = bottomInset)
+                                    .onSizeChanged { floatingBarHeight = it.height },
+                        )
+                    }
 
                     AnswerIndicator(
                         modifier =
@@ -783,3 +822,10 @@ internal fun MissingUserActionDialog(
         },
     )
 }
+
+private fun ReviewerState.toAnswerBarState() =
+    AnswerBarState(
+        isAnswerShown = isAnswerShown,
+        nextTimes = nextTimes,
+        typeIn = if (showTypeInAnswer) TypeInAnswerState(typedAnswer = typedAnswer, isNumber = typedAnswerIsNumber) else null,
+    )
