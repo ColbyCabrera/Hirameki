@@ -100,8 +100,6 @@
             <item quantity="one">آیا از حذف %d نوع یادداشت اطمینان دارید؟</item>
             <item quantity="other">آیا از حذف %d نوع یادداشت اطمینان دارید؟</item>
         </plurals>
-    <string name="more_options_in_top_app_bar">انتقال \'گزینه‌های بیشتر\' به نوار بالا</string>
-    <string name="more_options_in_top_app_bar_summ">نمایش منوی گزینه‌های بیشتر در نوار بالای برنامه به‌جای نوار ابزار پایین</string>
     <string name="night_theme_dark_dynamic">تیره (پویا)</string>
     <string name="no_application_to_open_link">برنامه‌ای برای باز کردن پیوند یافت نشد</string>
     <string name="no_flag">بدون نشانه</string>

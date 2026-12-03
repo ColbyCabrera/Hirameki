@@ -15,6 +15,8 @@ import com.ichi2.anki.preferences.sharedPrefs
 import com.ichi2.anki.servicelayer.PreferenceUpgradeService
 import com.ichi2.anki.servicelayer.PreferenceUpgradeService.PreferenceUpgrade
 import com.ichi2.anki.servicelayer.RemovedPreferences
+import com.ichi2.anki.settings.Prefs
+import com.ichi2.anki.settings.enums.MoreOptionsPosition
 import com.ichi2.utils.HashUtil
 import com.ichi2.utils.LanguageUtil
 import org.hamcrest.CoreMatchers.equalTo
@@ -163,6 +165,26 @@ class PreferenceUpgradeServiceTest : RobolectricTest() {
         prefs.edit { putBoolean(RemovedPreferences.SYNC_FETCHES_MEDIA, false) }
         PreferenceUpgrade.UpgradeFetchMedia().performUpgrade(prefs)
         assertThat(prefs.getString("syncFetchMedia", null), equalTo("never"))
+    }
+
+    @Test
+    fun `'More options in top app bar' becomes the 'More options' position`() {
+        fun upgrade(oldValue: Boolean?): String? {
+            prefs.edit {
+                remove("moreOptionsPosition")
+                if (oldValue == null) remove("moreOptionsInTopAppBar") else putBoolean("moreOptionsInTopAppBar", oldValue)
+            }
+            PreferenceUpgrade.UpgradeMoreOptionsInTopAppBar().performUpgrade(prefs)
+            assertFalse(prefs.contains("moreOptionsInTopAppBar"))
+            return prefs.getString("moreOptionsPosition", null)
+        }
+
+        assertThat(upgrade(oldValue = true), equalTo("top_app_bar"))
+        assertThat(Prefs.moreOptionsPosition, equalTo(MoreOptionsPosition.TOP_APP_BAR))
+        // Before the answer buttons was the only other option: leave the default
+        assertThat(upgrade(oldValue = false), equalTo(null))
+        assertThat(upgrade(oldValue = null), equalTo(null))
+        assertThat(Prefs.moreOptionsPosition, equalTo(MoreOptionsPosition.START))
     }
 
     @Test

@@ -13,8 +13,10 @@ import com.ichi2.anki.BuildConfig
 import com.ichi2.anki.R
 import com.ichi2.anki.cardviewer.TapGestureMode
 import com.ichi2.anki.common.utils.isRunningAsUnitTest
+import com.ichi2.anki.settings.enums.AnswerButtonsLayout
 import com.ichi2.anki.settings.enums.FrameStyle
 import com.ichi2.anki.settings.enums.HideSystemBars
+import com.ichi2.anki.settings.enums.MoreOptionsPosition
 import com.ichi2.anki.settings.enums.PrefEnum
 import com.ichi2.anki.settings.enums.ShouldFetchMedia
 import com.ichi2.anki.settings.enums.ToolbarPosition
@@ -238,7 +240,6 @@ object Prefs {
     val showAnswerFeedback by booleanPref(R.string.show_answer_feedback_key, defaultValue = true)
     val showAnswerButtonBadges by booleanPref(R.string.show_answer_button_badges_key, defaultValue = true)
     val colorizeAnswerButtons by booleanPref(R.string.colorize_answer_buttons_key, defaultValue = false)
-    val moreOptionsInTopAppBar by booleanPref(R.string.more_options_in_top_app_bar_key, defaultValue = false)
     val showAnswerButtons by booleanPref(R.string.show_answer_buttons_key, true)
     val applyHiramekiCss by stringPref(R.string.apply_hirameki_css_preference, defaultValue = HIRAMEKI_CSS_ALL)
     val isCardCrossfadeEnabled by booleanPref(R.string.card_crossfade_key, defaultValue = true)
@@ -256,6 +257,12 @@ object Prefs {
 
     val toolbarPosition: ToolbarPosition
         get() = getEnum(R.string.reviewer_toolbar_position_key, ToolbarPosition.TOP)
+
+    val answerButtonsLayout: AnswerButtonsLayout
+        get() = getEnum(R.string.answer_buttons_layout_key, AnswerButtonsLayout.FLOATING)
+
+    val moreOptionsPosition: MoreOptionsPosition
+        get() = getEnum(R.string.more_options_position_key, MoreOptionsPosition.START)
 
     // **************************************** Controls **************************************** //
     //region Controls

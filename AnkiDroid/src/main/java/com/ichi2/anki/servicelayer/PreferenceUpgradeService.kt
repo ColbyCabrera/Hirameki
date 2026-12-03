@@ -125,6 +125,7 @@ object PreferenceUpgradeService {
                     yield(UpgradeHideAnswerButtons())
                     yield(ResetGesturesEnabled())
                     yield(RemoveFixedReviewerPort())
+                    yield(UpgradeMoreOptionsInTopAppBar())
                 }
 
             /** Returns a list of preference upgrade classes which have not been applied */
@@ -748,6 +749,22 @@ object PreferenceUpgradeService {
                 preferences.edit {
                     remove("useFixedPort")
                     remove("reviewerPort")
+                }
+            }
+        }
+
+        /**
+         * The 'Move More options to top app bar' switch became a three-way choice:
+         * before the answer buttons, after them, or in the top app bar.
+         */
+        internal class UpgradeMoreOptionsInTopAppBar : PreferenceUpgrade(27) {
+            override fun upgrade(preferences: SharedPreferences) {
+                val oldPrefKey = "moreOptionsInTopAppBar"
+                if (!preferences.contains(oldPrefKey)) return
+                val wasInTopAppBar = preferences.getBoolean(oldPrefKey, false)
+                preferences.edit {
+                    remove(oldPrefKey)
+                    if (wasInTopAppBar) putString("moreOptionsPosition", "top_app_bar")
                 }
             }
         }

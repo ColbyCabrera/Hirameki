@@ -207,6 +207,38 @@
         <item>@string/reviewer_frame_style_box_value</item>
     </string-array>
 
+    <string-array name="answer_buttons_layout_entries">
+        <item>@string/answer_buttons_layout_floating</item>
+        <item>@string/answer_buttons_layout_docked</item>
+        <item>@string/answer_buttons_layout_docked_grid</item>
+    </string-array>
+
+    <string name="answer_buttons_layout_floating_value">floating</string>
+    <string name="answer_buttons_layout_docked_value">docked</string>
+    <string name="answer_buttons_layout_docked_grid_value">docked_grid</string>
+
+    <string-array name="answer_buttons_layout_values">
+        <item>@string/answer_buttons_layout_floating_value</item>
+        <item>@string/answer_buttons_layout_docked_value</item>
+        <item>@string/answer_buttons_layout_docked_grid_value</item>
+    </string-array>
+
+    <string-array name="more_options_position_entries">
+        <item>@string/more_options_position_start</item>
+        <item>@string/more_options_position_end</item>
+        <item>@string/more_options_position_top_app_bar</item>
+    </string-array>
+
+    <string name="more_options_position_start_value">start</string>
+    <string name="more_options_position_end_value">end</string>
+    <string name="more_options_position_top_app_bar_value">top_app_bar</string>
+
+    <string-array name="more_options_position_values">
+        <item>@string/more_options_position_start_value</item>
+        <item>@string/more_options_position_end_value</item>
+        <item>@string/more_options_position_top_app_bar_value</item>
+    </string-array>
+
     <string-array name="reviewer_toolbar_position_entries">
         <item>@string/reviewer_toolbar_top</item>
         <item>@string/reviewer_toolbar_bottom</item>
