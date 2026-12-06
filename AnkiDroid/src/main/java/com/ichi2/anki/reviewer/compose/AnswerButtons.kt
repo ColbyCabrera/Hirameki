@@ -5,6 +5,8 @@ package com.ichi2.anki.reviewer.compose
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -34,18 +37,30 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MaterialTheme.motionScheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -60,6 +75,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import anki.scheduler.CardAnswer
@@ -257,26 +273,282 @@ internal fun FloatingShowAnswerButton(
 }
 
 /**
- * Full-width 'Show answer' button for docked layouts. Its minimum height matches the rating
- * controls at every font scale so flipping to the answer side doesn't resize the card above it.
+ * Hosts the docked 'Show answer' pill and rating buttons, morphing between them with a spring
+ * split/merge animation so the single pill physically splits into four pills (1×4 or 2×2) and
+ * fuses back without alpha dimming or overlapping labels.
+ *
+ * The real interactive button(s) stay mounted underneath during the transition so taps and
+ * semantics work immediately on frame 1.
  */
 @Composable
-internal fun DockedShowAnswerButton(
-    isGrid: Boolean,
+internal fun DockedAnswerControls(
+    isAnswerShown: Boolean,
+    nextTimes: List<String>,
     showLabels: Boolean,
+    colorize: Boolean,
+    isGrid: Boolean,
+    onShowAnswer: () -> Unit,
+    onRateCard: (CardAnswer.Rating) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val buttonHeight = dockedRatingButtonMinHeight(isGrid = isGrid, showLabels = showLabels)
+    val controlsHeight = if (isGrid) buttonHeight * 2 + AnswerButtonsConstants.StandardButtonSpacing else buttonHeight
+    val target = if (isAnswerShown) 1f else 0f
+    val progressState =
+        animateFloatAsState(
+            targetValue = target,
+            animationSpec = motionScheme.defaultSpatialSpec(),
+            visibilityThreshold = 0.001f,
+            label = "DockedControlsSplit",
+        )
+    val isTransitioning by remember(target) { derivedStateOf { progressState.value != target } }
+    var cachedNextTimes by remember { mutableStateOf(nextTimes) }
+    SideEffect {
+        if (isAnswerShown) {
+            cachedNextTimes = nextTimes
+        }
+    }
+    val overlayNextTimes = if (isAnswerShown) nextTimes else cachedNextTimes
+
+    Box(
+        modifier = modifier.fillMaxWidth().height(controlsHeight),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = if (isTransitioning) 0f else 1f },
+        ) {
+            if (!isAnswerShown) {
+                DockedShowAnswerButton(
+                    isGrid = isGrid,
+                    minHeight = controlsHeight,
+                    onShowAnswer = onShowAnswer,
+                )
+            } else {
+                DockedRatingButtons(
+                    nextTimes = nextTimes,
+                    showLabels = showLabels,
+                    colorize = colorize,
+                    isGrid = isGrid,
+                    minHeight = buttonHeight,
+                    onRateCard = onRateCard,
+                )
+            }
+        }
+        if (isTransitioning) {
+            DockedSplitMorphOverlay(
+                progressState = progressState,
+                isAnswerShown = isAnswerShown,
+                nextTimes = overlayNextTimes,
+                showLabels = showLabels,
+                colorize = colorize,
+                isGrid = isGrid,
+                modifier = Modifier.fillMaxSize().clearAndSetSemantics {},
+            )
+        }
+    }
+}
+
+@Composable
+private fun DockedSplitMorphOverlay(
+    progressState: State<Float>,
+    isAnswerShown: Boolean,
+    nextTimes: List<String>,
+    showLabels: Boolean,
+    colorize: Boolean,
+    isGrid: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val ratingColors = LocalAnkiColors.current.ratings
+    val containerColors =
+        remember(colorize, primaryColor, ratingColors) {
+            ratings.map { (_, rating) ->
+                if (colorize) ratingColors.forRating(rating).colorContainer else primaryColor
+            }
+        }
+    val contentColors =
+        remember(colorize, onPrimaryColor, ratingColors) {
+            ratings.map { (_, rating) ->
+                if (colorize) ratingColors.forRating(rating).onColorContainer else onPrimaryColor
+            }
+        }
+    val path = remember { Path() }
+    val layoutDirection = LocalLayoutDirection.current
+    val rtlSign = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
+    val maxGapPx = with(LocalDensity.current) { AnswerButtonsConstants.StandardButtonSpacing.toPx() }
+    val contentPadding = if (isGrid) AnswerButtonsConstants.DockedGridButtonPadding else AnswerButtonsConstants.DockedRowButtonPadding
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val p = progressState.value
+            val clampedT = p.coerceIn(0f, 1f)
+            val gap = (maxGapPx * p).coerceAtLeast(0f)
+            val seamOverlap = if (gap < 0.5f) 0.5f else 0f
+            val w = size.width
+            val h = size.height
+
+            if (!isGrid) {
+                val cellW = (w - gap * 3f) / 4f
+                val showOuterR = minOf(w, h) / 2f
+                val cellEndR = minOf((w - maxGapPx * 3f) / 4f, h) / 2f
+                val innerR = (cellEndR * clampedT).coerceAtMost(cellW / 2f)
+                val outerR = (showOuterR + (cellEndR - showOuterR) * clampedT).coerceAtMost(cellW - innerR)
+                for (col in 0 until 4) {
+                    val ratingIndex = if (layoutDirection == LayoutDirection.Rtl) 3 - col else col
+                    val left = col * (cellW + gap) - if (col > 0) seamOverlap else 0f
+                    val right = col * (cellW + gap) + cellW
+                    val leftCorner = CornerRadius(if (col == 0) outerR else innerR)
+                    val rightCorner = CornerRadius(if (col == 3) outerR else innerR)
+                    path.rewind()
+                    path.addRoundRect(
+                        RoundRect(
+                            left = left,
+                            top = 0f,
+                            right = right,
+                            bottom = h,
+                            topLeftCornerRadius = leftCorner,
+                            topRightCornerRadius = rightCorner,
+                            bottomRightCornerRadius = rightCorner,
+                            bottomLeftCornerRadius = leftCorner,
+                        ),
+                    )
+                    drawPath(path, color = lerp(primaryColor, containerColors[ratingIndex], clampedT))
+                }
+            } else {
+                val cellW = (w - gap) / 2f
+                val cellH = (h - gap) / 2f
+                val showOuterR = minOf(w, h) / 2f
+                val cellEndR = minOf((w - maxGapPx) / 2f, (h - maxGapPx) / 2f) / 2f
+                val innerR = (cellEndR * clampedT).coerceAtMost(cellH / 2f)
+                val outerR = (showOuterR + (cellEndR - showOuterR) * clampedT).coerceAtMost(cellH - innerR)
+                val outerCorner = CornerRadius(outerR)
+                val innerCorner = CornerRadius(innerR)
+                for (row in 0 until 2) {
+                    for (col in 0 until 2) {
+                        val logicalCol = if (layoutDirection == LayoutDirection.Rtl) 1 - col else col
+                        val ratingIndex = row * 2 + logicalCol
+                        val left = col * (cellW + gap) - if (col == 1) seamOverlap else 0f
+                        val top = row * (cellH + gap) - if (row == 1) seamOverlap else 0f
+                        val right = col * (cellW + gap) + cellW
+                        val bottom = row * (cellH + gap) + cellH
+                        path.rewind()
+                        path.addRoundRect(
+                            RoundRect(
+                                left = left,
+                                top = top,
+                                right = right,
+                                bottom = bottom,
+                                topLeftCornerRadius = if (row == 0 && col == 0) outerCorner else innerCorner,
+                                topRightCornerRadius = if (row == 0 && col == 1) outerCorner else innerCorner,
+                                bottomRightCornerRadius = if (row == 1 && col == 1) outerCorner else innerCorner,
+                                bottomLeftCornerRadius = if (row == 1 && col == 0) outerCorner else innerCorner,
+                            ),
+                        )
+                        drawPath(path, color = lerp(primaryColor, containerColors[ratingIndex], clampedT))
+                    }
+                }
+            }
+        }
+
+        // Sequential fade-through keeps 'Show answer' and rating labels from ever overlapping.
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = progressState.value
+                        val a = (if (isAnswerShown) 1f - p / 0.32f else 1f - p / 0.58f).coerceIn(0f, 1f)
+                        alpha = a
+                        val scale = 0.92f + 0.08f * a
+                        scaleX = scale
+                        scaleY = scale
+                    }.padding(ButtonDefaults.ContentPadding),
+            contentAlignment = Alignment.Center,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides onPrimaryColor) {
+                DockedShowAnswerLabel(isGrid = isGrid)
+            }
+        }
+
+        val ratingCell: @Composable (Int, Int, Int, Modifier) -> Unit = { index, row, col, cellModifier ->
+            Box(
+                modifier =
+                    cellModifier
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            val p = progressState.value
+                            val gap = (maxGapPx * p).coerceAtLeast(0f)
+                            val a = (if (isAnswerShown) (p - 0.36f) / 0.48f else (p - 0.64f) / 0.36f).coerceIn(0f, 1f)
+                            alpha = a
+                            val scale = 0.90f + 0.10f * a
+                            scaleX = scale
+                            scaleY = scale
+                            if (!isGrid) {
+                                translationX = (maxGapPx - gap) * (1.5f - index) * 0.25f * rtlSign
+                            } else {
+                                translationX = (maxGapPx - gap) * (0.5f - col) * 0.5f * rtlSign
+                                translationY = (maxGapPx - gap) * (0.5f - row) * 0.5f
+                            }
+                        }.padding(contentPadding),
+                contentAlignment = Alignment.Center,
+            ) {
+                CompositionLocalProvider(LocalContentColor provides contentColors[index]) {
+                    DockedRatingLabel(
+                        labelText = stringResource(ratings[index].first),
+                        nextTime = nextTimes.getOrElse(index) { "" },
+                        showLabel = showLabels,
+                        isGrid = isGrid,
+                    )
+                }
+            }
+        }
+
+        if (!isGrid) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.StandardButtonSpacing),
+            ) {
+                repeat(4) { index ->
+                    ratingCell(index, 0, index, Modifier.weight(1f))
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.StandardButtonSpacing),
+            ) {
+                repeat(2) { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.StandardButtonSpacing),
+                    ) {
+                        repeat(2) { col ->
+                            ratingCell(row * 2 + col, row, col, Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full-width 'Show answer' button for docked layouts. Its height matches the rating controls at
+ * every font scale so flipping to the answer side doesn't resize the card above it.
+ */
+@Composable
+private fun DockedShowAnswerButton(
+    isGrid: Boolean,
+    minHeight: Dp,
     onShowAnswer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
-    val buttonHeight = dockedRatingButtonMinHeight(isGrid = isGrid, showLabels = showLabels)
-    val minHeight = if (isGrid) buttonHeight * 2 + AnswerButtonsConstants.StandardButtonSpacing else buttonHeight
     val shapeHeight = if (isGrid) AnswerButtonsConstants.GridShowAnswerHeight else AnswerButtonsConstants.MainButtonHeight
-    val textStyle =
-        if (isGrid) {
-            MaterialTheme.typography.titleLargeEmphasized
-        } else {
-            MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
-        }
 
     Button(
         onClick = {
@@ -287,19 +559,30 @@ internal fun DockedShowAnswerButton(
         modifier = modifier.fillMaxWidth().height(minHeight),
         colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary),
     ) {
-        Text(
-            text = stringResource(R.string.show_answer),
-            style = textStyle,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            autoSize =
-                TextAutoSize.StepBased(
-                    minFontSize = AnswerButtonsConstants.MinAutoSizeFontSize,
-                    maxFontSize = textStyle.fontSize,
-                ),
-        )
+        DockedShowAnswerLabel(isGrid = isGrid)
     }
+}
+
+@Composable
+private fun DockedShowAnswerLabel(isGrid: Boolean) {
+    val textStyle =
+        if (isGrid) {
+            MaterialTheme.typography.titleLargeEmphasized
+        } else {
+            MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+        }
+    Text(
+        text = stringResource(R.string.show_answer),
+        style = textStyle,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        autoSize =
+            TextAutoSize.StepBased(
+                minFontSize = AnswerButtonsConstants.MinAutoSizeFontSize,
+                maxFontSize = textStyle.fontSize,
+            ),
+    )
 }
 
 /**
@@ -423,15 +706,15 @@ internal fun FloatingRatingButtons(
  * neighbor-pushing press physics or a 2×2 grid of larger expressive buttons.
  */
 @Composable
-internal fun DockedRatingButtons(
+private fun DockedRatingButtons(
     nextTimes: List<String>,
     showLabels: Boolean,
     colorize: Boolean,
     isGrid: Boolean,
+    minHeight: Dp,
     onRateCard: (CardAnswer.Rating) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val minHeight = dockedRatingButtonMinHeight(isGrid = isGrid, showLabels = showLabels)
     if (isGrid) {
         Column(
             modifier = modifier.fillMaxWidth(),
@@ -526,13 +809,6 @@ private fun DockedRatingButton(
     val view = LocalView.current
     val shapeHeight = if (isGrid) AnswerButtonsConstants.GridButtonHeight else AnswerButtonsConstants.MainButtonHeight
     val contentPadding = if (isGrid) AnswerButtonsConstants.DockedGridButtonPadding else AnswerButtonsConstants.DockedRowButtonPadding
-    val intervalStyle = if (isGrid) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium
-    val labelStyle =
-        if (isGrid) {
-            MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
-        } else {
-            MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-        }
     val description = ratingContentDescription(labelText, nextTime)
 
     Button(
@@ -550,42 +826,52 @@ private fun DockedRatingButton(
         interactionSource = interactionSource,
         colors = ratingButtonColors(rating, colorize),
     ) {
-        if (showLabel) {
-            Column(
-                modifier = Modifier.clearAndSetSemantics {},
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (nextTime.isNotEmpty()) {
-                    Text(
-                        text = nextTime,
-                        style = intervalStyle,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        autoSize =
-                            TextAutoSize.StepBased(
-                                minFontSize = AnswerButtonsConstants.MinAutoSizeFontSize,
-                                maxFontSize = intervalStyle.fontSize,
-                            ),
-                    )
-                }
+        DockedRatingLabel(
+            labelText = labelText,
+            nextTime = nextTime,
+            showLabel = showLabel,
+            isGrid = isGrid,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+    }
+}
+
+@Composable
+private fun DockedRatingLabel(
+    labelText: String,
+    nextTime: String,
+    showLabel: Boolean,
+    isGrid: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val intervalStyle = if (isGrid) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium
+    val labelStyle =
+        if (isGrid) {
+            MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+        } else {
+            MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+        }
+    if (showLabel) {
+        Column(
+            modifier = modifier,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (nextTime.isNotEmpty()) {
                 Text(
-                    text = labelText,
-                    style = labelStyle,
+                    text = nextTime,
+                    style = intervalStyle,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     autoSize =
                         TextAutoSize.StepBased(
                             minFontSize = AnswerButtonsConstants.MinAutoSizeFontSize,
-                            maxFontSize = labelStyle.fontSize,
+                            maxFontSize = intervalStyle.fontSize,
                         ),
                 )
             }
-        } else {
             Text(
-                modifier = Modifier.clearAndSetSemantics {},
-                text = nextTime,
+                text = labelText,
                 style = labelStyle,
                 maxLines = 1,
                 softWrap = false,
@@ -597,6 +883,20 @@ private fun DockedRatingButton(
                     ),
             )
         }
+    } else {
+        Text(
+            modifier = modifier,
+            text = nextTime,
+            style = labelStyle,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            autoSize =
+                TextAutoSize.StepBased(
+                    minFontSize = AnswerButtonsConstants.MinAutoSizeFontSize,
+                    maxFontSize = labelStyle.fontSize,
+                ),
+        )
     }
 }
 

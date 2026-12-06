@@ -3,11 +3,7 @@
 
 package com.ichi2.anki.reviewer.compose
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -209,7 +205,6 @@ private fun DockedAnswerBar(
     val windowHeight = LocalWindowInfo.current.containerDpSize.height
     val useGrid = appearance.isDockedGrid && windowHeight >= AnswerBarConstants.GridMinWindowHeight
     val maxWidth = if (useGrid) AnswerBarConstants.DockedGridMaxWidth else AnswerBarConstants.DockedRowMaxWidth
-    val effectsSpec = motionScheme.fastEffectsSpec<Float>()
     // Hide the answer buttons while typing into a type-in field with the soft keyboard open so the
     // card stays visible (especially in landscape and 2×2 mode).
     val hideControlsForIme = WindowInsets.isImeVisible && state.typeIn != null && !state.isAnswerShown
@@ -279,31 +274,16 @@ private fun DockedAnswerBar(
                         if (appearance.moreOptionsPosition == MoreOptionsPosition.START) {
                             MoreOptionsButton(onMoreOptionsClick, tonalContainer = true)
                         }
-                        AnimatedContent(
-                            targetState = state.isAnswerShown,
+                        DockedAnswerControls(
+                            isAnswerShown = state.isAnswerShown,
+                            nextTimes = state.nextTimes,
+                            showLabels = appearance.showBadges,
+                            colorize = appearance.colorize,
+                            isGrid = useGrid,
+                            onShowAnswer = onShowAnswer,
+                            onRateCard = onRateCard,
                             modifier = Modifier.weight(1f),
-                            transitionSpec = {
-                                fadeIn(effectsSpec) togetherWith fadeOut(effectsSpec)
-                            },
-                            contentAlignment = Alignment.Center,
-                            label = "DockedAnswerControls",
-                        ) { isAnswerShown ->
-                            if (!isAnswerShown) {
-                                DockedShowAnswerButton(
-                                    isGrid = useGrid,
-                                    showLabels = appearance.showBadges,
-                                    onShowAnswer = onShowAnswer,
-                                )
-                            } else {
-                                DockedRatingButtons(
-                                    nextTimes = state.nextTimes,
-                                    showLabels = appearance.showBadges,
-                                    colorize = appearance.colorize,
-                                    isGrid = useGrid,
-                                    onRateCard = onRateCard,
-                                )
-                            }
-                        }
+                        )
                         if (appearance.moreOptionsPosition == MoreOptionsPosition.END) {
                             MoreOptionsButton(onMoreOptionsClick, tonalContainer = true)
                         }
