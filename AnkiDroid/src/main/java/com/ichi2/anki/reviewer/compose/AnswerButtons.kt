@@ -394,6 +394,9 @@ private fun DockedSplitMorphOverlay(
     val maxGapPx = with(LocalDensity.current) { AnswerButtonsConstants.StandardButtonSpacing.toPx() }
     val contentPadding = if (isGrid) AnswerButtonsConstants.DockedGridButtonPadding else AnswerButtonsConstants.DockedRowButtonPadding
 
+    val rows = if (isGrid) 2 else 1
+    val cols = if (isGrid) 2 else 4
+
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val p = spatialProgressState.value
@@ -403,66 +406,42 @@ private fun DockedSplitMorphOverlay(
             val seamOverlap = if (gap < 0.5f) 0.5f else 0f
             val w = size.width
             val h = size.height
+            val cellW = (w - gap * (cols - 1)) / cols
+            val cellH = (h - gap * (rows - 1)) / rows
+            val showOuterR = minOf(w, h) / 2f
+            val cellEndR = minOf((w - maxGapPx * (cols - 1)) / cols, (h - maxGapPx * (rows - 1)) / rows) / 2f
+            val minCell = minOf(cellW, cellH)
+            val innerR = (cellEndR * clampedT).coerceAtMost(minCell / 2f)
+            val outerR = (showOuterR + (cellEndR - showOuterR) * clampedT).coerceAtMost(minCell - innerR)
+            val outerCorner = CornerRadius(outerR)
+            val innerCorner = CornerRadius(innerR)
 
-            if (!isGrid) {
-                val cellW = (w - gap * 3f) / 4f
-                val showOuterR = minOf(w, h) / 2f
-                val cellEndR = minOf((w - maxGapPx * 3f) / 4f, h) / 2f
-                val innerR = (cellEndR * clampedT).coerceAtMost(cellW / 2f)
-                val outerR = (showOuterR + (cellEndR - showOuterR) * clampedT).coerceAtMost(cellW - innerR)
-                for (col in 0 until 4) {
-                    val ratingIndex = if (layoutDirection == LayoutDirection.Rtl) 3 - col else col
+            for (row in 0 until rows) {
+                for (col in 0 until cols) {
+                    val logicalCol = if (layoutDirection == LayoutDirection.Rtl) cols - 1 - col else col
+                    val ratingIndex = row * cols + logicalCol
                     val left = col * (cellW + gap) - if (col > 0) seamOverlap else 0f
+                    val top = row * (cellH + gap) - if (row > 0) seamOverlap else 0f
                     val right = col * (cellW + gap) + cellW
-                    val leftCorner = CornerRadius(if (col == 0) outerR else innerR)
-                    val rightCorner = CornerRadius(if (col == 3) outerR else innerR)
+                    val bottom = row * (cellH + gap) + cellH
+                    val isTop = row == 0
+                    val isBottom = row == rows - 1
+                    val isLeft = col == 0
+                    val isRight = col == cols - 1
                     path.rewind()
                     path.addRoundRect(
                         RoundRect(
                             left = left,
-                            top = 0f,
+                            top = top,
                             right = right,
-                            bottom = h,
-                            topLeftCornerRadius = leftCorner,
-                            topRightCornerRadius = rightCorner,
-                            bottomRightCornerRadius = rightCorner,
-                            bottomLeftCornerRadius = leftCorner,
+                            bottom = bottom,
+                            topLeftCornerRadius = if (isTop && isLeft) outerCorner else innerCorner,
+                            topRightCornerRadius = if (isTop && isRight) outerCorner else innerCorner,
+                            bottomRightCornerRadius = if (isBottom && isRight) outerCorner else innerCorner,
+                            bottomLeftCornerRadius = if (isBottom && isLeft) outerCorner else innerCorner,
                         ),
                     )
                     drawPath(path, color = lerp(primaryColor, containerColors[ratingIndex], colorT))
-                }
-            } else {
-                val cellW = (w - gap) / 2f
-                val cellH = (h - gap) / 2f
-                val showOuterR = minOf(w, h) / 2f
-                val cellEndR = minOf((w - maxGapPx) / 2f, (h - maxGapPx) / 2f) / 2f
-                val innerR = (cellEndR * clampedT).coerceAtMost(cellH / 2f)
-                val outerR = (showOuterR + (cellEndR - showOuterR) * clampedT).coerceAtMost(cellH - innerR)
-                val outerCorner = CornerRadius(outerR)
-                val innerCorner = CornerRadius(innerR)
-                for (row in 0 until 2) {
-                    for (col in 0 until 2) {
-                        val logicalCol = if (layoutDirection == LayoutDirection.Rtl) 1 - col else col
-                        val ratingIndex = row * 2 + logicalCol
-                        val left = col * (cellW + gap) - if (col == 1) seamOverlap else 0f
-                        val top = row * (cellH + gap) - if (row == 1) seamOverlap else 0f
-                        val right = col * (cellW + gap) + cellW
-                        val bottom = row * (cellH + gap) + cellH
-                        path.rewind()
-                        path.addRoundRect(
-                            RoundRect(
-                                left = left,
-                                top = top,
-                                right = right,
-                                bottom = bottom,
-                                topLeftCornerRadius = if (row == 0 && col == 0) outerCorner else innerCorner,
-                                topRightCornerRadius = if (row == 0 && col == 1) outerCorner else innerCorner,
-                                bottomRightCornerRadius = if (row == 1 && col == 1) outerCorner else innerCorner,
-                                bottomLeftCornerRadius = if (row == 1 && col == 0) outerCorner else innerCorner,
-                            ),
-                        )
-                        drawPath(path, color = lerp(primaryColor, containerColors[ratingIndex], colorT))
-                    }
                 }
             }
         }
@@ -487,61 +466,44 @@ private fun DockedSplitMorphOverlay(
             }
         }
 
-        val ratingCell: @Composable (Int, Int, Int, Modifier) -> Unit = { index, row, col, cellModifier ->
-            Box(
-                modifier =
-                    cellModifier
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            val p = spatialProgressState.value
-                            val e = effectsProgressState.value
-                            val gap = (maxGapPx * p).coerceAtLeast(0f)
-                            val a = (if (isAnswerShown) (e - 0.36f) / 0.48f else (e - 0.64f) / 0.36f).coerceIn(0f, 1f)
-                            alpha = a
-                            val scale = 0.90f + 0.10f * a
-                            scaleX = scale
-                            scaleY = scale
-                            if (!isGrid) {
-                                translationX = (maxGapPx - gap) * (1.5f - index) * 0.25f * rtlSign
-                            } else {
-                                translationX = (maxGapPx - gap) * (0.5f - col) * 0.5f * rtlSign
-                                translationY = (maxGapPx - gap) * (0.5f - row) * 0.5f
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.StandardButtonSpacing),
+        ) {
+            repeat(rows) { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.StandardButtonSpacing),
+                ) {
+                    repeat(cols) { col ->
+                        val index = row * cols + col
+                        Box(
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .graphicsLayer {
+                                        val p = spatialProgressState.value
+                                        val e = effectsProgressState.value
+                                        val gap = (maxGapPx * p).coerceAtLeast(0f)
+                                        val a = (if (isAnswerShown) (e - 0.36f) / 0.48f else (e - 0.64f) / 0.36f).coerceIn(0f, 1f)
+                                        alpha = a
+                                        val scale = 0.90f + 0.10f * a
+                                        scaleX = scale
+                                        scaleY = scale
+                                        translationX = (maxGapPx - gap) * ((cols - 1) / 2f - col) / cols * rtlSign
+                                        translationY = (maxGapPx - gap) * ((rows - 1) / 2f - row) / rows
+                                    }.padding(contentPadding),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CompositionLocalProvider(LocalContentColor provides contentColors[index]) {
+                                DockedRatingLabel(
+                                    labelText = stringResource(ratings[index].first),
+                                    nextTime = nextTimes.getOrElse(index) { "" },
+                                    showLabel = showLabels,
+                                    isGrid = isGrid,
+                                )
                             }
-                        }.padding(contentPadding),
-                contentAlignment = Alignment.Center,
-            ) {
-                CompositionLocalProvider(LocalContentColor provides contentColors[index]) {
-                    DockedRatingLabel(
-                        labelText = stringResource(ratings[index].first),
-                        nextTime = nextTimes.getOrElse(index) { "" },
-                        showLabel = showLabels,
-                        isGrid = isGrid,
-                    )
-                }
-            }
-        }
-
-        if (!isGrid) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.StandardButtonSpacing),
-            ) {
-                repeat(4) { index ->
-                    ratingCell(index, 0, index, Modifier.weight(1f))
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.StandardButtonSpacing),
-            ) {
-                repeat(2) { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(AnswerButtonsConstants.StandardButtonSpacing),
-                    ) {
-                        repeat(2) { col ->
-                            ratingCell(row * 2 + col, row, col, Modifier.weight(1f))
                         }
                     }
                 }
