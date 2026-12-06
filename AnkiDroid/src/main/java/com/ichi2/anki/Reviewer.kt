@@ -198,6 +198,7 @@ open class Reviewer :
         }
 
         viewModel.jsApi = jsApi
+        viewModel.refreshAnswerButtonsAppearance()
         composeView.setContent {
             AnkiDroidTheme {
                 com.ichi2.anki.reviewer.compose.ReviewerContent(

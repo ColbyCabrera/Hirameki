@@ -474,6 +474,14 @@ class ReviewerViewModel(
             )
         } ?: throw IllegalArgumentException("Unhandled POST request: $uri")
 
+    /** Reloads answer bar settings from [Prefs] when [Reviewer] is recreated after Settings. */
+    fun refreshAnswerButtonsAppearance() {
+        val latest = AnswerButtonsAppearance.fromPrefs()
+        _state.update {
+            if (it.answerButtonsAppearance == latest) it else it.copy(answerButtonsAppearance = latest)
+        }
+    }
+
     fun onEvent(event: ReviewerEvent) {
         when (event) {
             is ReviewerEvent.ShowAnswer -> showAnswer()

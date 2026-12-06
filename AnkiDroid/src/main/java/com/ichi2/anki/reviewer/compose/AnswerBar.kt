@@ -160,7 +160,10 @@ private fun FloatingAnswerBar(
                     MoreOptionsButton(onMoreOptionsClick)
                 }
                 Box(
-                    modifier = Modifier.animateContentSize(motionScheme.fastSpatialSpec()),
+                    modifier =
+                        Modifier
+                            .weight(1f, fill = false)
+                            .animateContentSize(motionScheme.fastSpatialSpec()),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (!state.isAnswerShown) {

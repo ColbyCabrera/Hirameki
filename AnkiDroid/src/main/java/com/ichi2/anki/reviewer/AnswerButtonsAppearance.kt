@@ -11,7 +11,8 @@ import com.ichi2.anki.settings.enums.MoreOptionsPosition
 /**
  * The user's settings for how the study screen's answer bar looks.
  *
- * Read once from [Prefs] by [ReviewerViewModel] so that the UI only reads [ReviewerState].
+ * Read from [Prefs] by [ReviewerViewModel] (and refreshed on activity recreation after Settings)
+ * so that the UI only reads [ReviewerState].
  */
 @Immutable
 data class AnswerButtonsAppearance(
