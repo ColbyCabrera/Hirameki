@@ -294,14 +294,24 @@ internal fun DockedAnswerControls(
     val buttonHeight = dockedRatingButtonMinHeight(isGrid = isGrid, showLabels = showLabels)
     val controlsHeight = if (isGrid) buttonHeight * 2 + AnswerButtonsConstants.StandardButtonSpacing else buttonHeight
     val target = if (isAnswerShown) 1f else 0f
-    val progressState =
+    val spatialProgressState =
         animateFloatAsState(
             targetValue = target,
-            animationSpec = motionScheme.defaultSpatialSpec(),
+            animationSpec = motionScheme.fastSpatialSpec(),
             visibilityThreshold = 0.001f,
-            label = "DockedControlsSplit",
+            label = "DockedControlsSplitSpatial",
         )
-    val isTransitioning by remember(target) { derivedStateOf { progressState.value != target } }
+    val effectsProgressState =
+        animateFloatAsState(
+            targetValue = target,
+            animationSpec = motionScheme.defaultEffectsSpec(),
+            visibilityThreshold = 0.001f,
+            label = "DockedControlsSplitEffects",
+        )
+    val isTransitioning by
+        remember(target) {
+            derivedStateOf { spatialProgressState.value != target || effectsProgressState.value != target }
+        }
     var cachedNextTimes by remember { mutableStateOf(nextTimes) }
     SideEffect {
         if (isAnswerShown) {
@@ -339,7 +349,8 @@ internal fun DockedAnswerControls(
         }
         if (isTransitioning) {
             DockedSplitMorphOverlay(
-                progressState = progressState,
+                spatialProgressState = spatialProgressState,
+                effectsProgressState = effectsProgressState,
                 isAnswerShown = isAnswerShown,
                 nextTimes = overlayNextTimes,
                 showLabels = showLabels,
@@ -353,7 +364,8 @@ internal fun DockedAnswerControls(
 
 @Composable
 private fun DockedSplitMorphOverlay(
-    progressState: State<Float>,
+    spatialProgressState: State<Float>,
+    effectsProgressState: State<Float>,
     isAnswerShown: Boolean,
     nextTimes: List<String>,
     showLabels: Boolean,
@@ -384,8 +396,9 @@ private fun DockedSplitMorphOverlay(
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val p = progressState.value
+            val p = spatialProgressState.value
             val clampedT = p.coerceIn(0f, 1f)
+            val colorT = effectsProgressState.value.coerceIn(0f, 1f)
             val gap = (maxGapPx * p).coerceAtLeast(0f)
             val seamOverlap = if (gap < 0.5f) 0.5f else 0f
             val w = size.width
@@ -416,7 +429,7 @@ private fun DockedSplitMorphOverlay(
                             bottomLeftCornerRadius = leftCorner,
                         ),
                     )
-                    drawPath(path, color = lerp(primaryColor, containerColors[ratingIndex], clampedT))
+                    drawPath(path, color = lerp(primaryColor, containerColors[ratingIndex], colorT))
                 }
             } else {
                 val cellW = (w - gap) / 2f
@@ -448,7 +461,7 @@ private fun DockedSplitMorphOverlay(
                                 bottomLeftCornerRadius = if (row == 1 && col == 0) outerCorner else innerCorner,
                             ),
                         )
-                        drawPath(path, color = lerp(primaryColor, containerColors[ratingIndex], clampedT))
+                        drawPath(path, color = lerp(primaryColor, containerColors[ratingIndex], colorT))
                     }
                 }
             }
@@ -460,8 +473,8 @@ private fun DockedSplitMorphOverlay(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val p = progressState.value
-                        val a = (if (isAnswerShown) 1f - p / 0.32f else 1f - p / 0.58f).coerceIn(0f, 1f)
+                        val e = effectsProgressState.value
+                        val a = (if (isAnswerShown) 1f - e / 0.32f else 1f - e / 0.58f).coerceIn(0f, 1f)
                         alpha = a
                         val scale = 0.92f + 0.08f * a
                         scaleX = scale
@@ -480,9 +493,10 @@ private fun DockedSplitMorphOverlay(
                     cellModifier
                         .fillMaxHeight()
                         .graphicsLayer {
-                            val p = progressState.value
+                            val p = spatialProgressState.value
+                            val e = effectsProgressState.value
                             val gap = (maxGapPx * p).coerceAtLeast(0f)
-                            val a = (if (isAnswerShown) (p - 0.36f) / 0.48f else (p - 0.64f) / 0.36f).coerceIn(0f, 1f)
+                            val a = (if (isAnswerShown) (e - 0.36f) / 0.48f else (e - 0.64f) / 0.36f).coerceIn(0f, 1f)
                             alpha = a
                             val scale = 0.90f + 0.10f * a
                             scaleX = scale
