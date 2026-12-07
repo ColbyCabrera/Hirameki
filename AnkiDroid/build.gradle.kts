@@ -41,8 +41,8 @@ idea {
 }
 
 val homePath: String? = System.getProperty("user.home")
-val baseVersionCode = 22300124
-val baseVersionName = "1.1.10"
+val baseVersionCode = 22300125
+val baseVersionName = "1.2.0"
 val testReleaseBuild =
     rootProject.extra.has("testReleaseBuild") && (rootProject.extra.get("testReleaseBuild") as? Boolean) == true
 
