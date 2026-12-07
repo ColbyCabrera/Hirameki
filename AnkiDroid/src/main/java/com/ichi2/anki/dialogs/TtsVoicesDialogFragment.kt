@@ -297,16 +297,14 @@ fun TtsVoice.tryDisplayLocalizedName(): String {
  * * sr => sr
  * * cmn-cn-x-ccd-network => ccd
  * * cmn-cn-x-ccc-local => ccc
+ * * en-us-x-sfg => sfg
  * * zh-CN-language => zh CN
  *
  * We can remove the Locale prefix as we have better locale data in the voice
  * We can remove the network/local suffix as this can be obtained from the TTS Engine
  */
 fun prettyPrintGoogle(voice: AndroidTtsVoice): String {
-    val parts =
-        voice.voice.name
-            .split("-")
-            .toMutableList()
+    val parts = voice.voice.name.split("-")
 
     if (parts.last() == "language") {
         return parts.dropLast(1).joinToString(" ")
@@ -316,14 +314,16 @@ fun prettyPrintGoogle(voice: AndroidTtsVoice): String {
         return voice.voice.name
     }
 
-    when (parts.last()) {
-        "local", "network" -> parts.dropLast(1)
-        else -> {}
+    val trimmedParts =
+        if (parts.size > 1 && (parts.last() == "local" || parts.last() == "network")) {
+            parts.dropLast(1)
+        } else {
+            parts
+        }
+
+    if (trimmedParts.size == 4 && trimmedParts[2] == "x") {
+        return trimmedParts[3]
     }
 
-    if (parts.size == 5 && parts[2] == "x") {
-        return parts[3]
-    }
-
-    return parts.joinToString(" ")
+    return trimmedParts.joinToString(" ")
 }
