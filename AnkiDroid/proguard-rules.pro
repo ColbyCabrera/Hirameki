@@ -26,7 +26,12 @@
 # -dontobfuscate
 
 # Used through Reflection
--keep class com.ichi2.anki.**.*Fragment { <init>(); }
+# Preference XML files (res/xml/preference*.xml) reference fragments via android:fragment,
+# which AAPT2 does not emit keep rules for. Other live Fragments are covered by
+# androidx.fragment's consumer keep rules (with obfuscation & shrinking enabled).
+-keep class com.ichi2.anki.preferences.*Fragment { public <init>(); }
+# Referenced by literal class name string in SingleFragmentActivity for ManageSpaceActivity.
+-keep class com.ichi2.anki.ui.windows.managespace.ManageSpaceFragment { public <init>(); }
 -keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
 -keepclassmembers class androidx.appcompat.view.menu.MenuItemImpl {
     *** mMenu;
