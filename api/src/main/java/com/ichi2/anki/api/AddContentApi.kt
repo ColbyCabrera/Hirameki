@@ -45,7 +45,7 @@ public class AddContentApi(
      * @param modelId ID for the model used to add the notes
      * @param deckId ID for the deck the cards should be stored in (use #DEFAULT_DECK_ID for default deck)
      * @param fields fields to add to the note. Length should be the same as number of fields in model
-     * @param tags tags to include in the new note
+     * @param tags tags to include in the new note (spaces inside a tag are replaced with '_')
      * @return note id or null if the note could not be added
      */
     public fun addNote(
@@ -98,7 +98,7 @@ public class AddContentApi(
      * @param modelId id for the model used to add the notes
      * @param deckId id for the deck the cards should be stored in (use #DEFAULT_DECK_ID for default deck)
      * @param fieldsList List of fields arrays (one per note). Array lengths should be same as number of fields in model
-     * @param tagsList List of tags (one per note) (may be null)
+     * @param tagsList List of tags (one per note) (may be null; spaces inside a tag are replaced with '_')
      * @return The number of notes added (< 0 means there was a problem)
      */
     public fun addNotes(
@@ -230,7 +230,7 @@ public class AddContentApi(
     /**
      * Set the tags for a given note
      * @param noteId the ID of the note to update
-     * @param tags set of tags
+     * @param tags set of tags (spaces inside a tag are replaced with '_')
      * @return true if noteId was found, otherwise false
      * @throws SecurityException if READ_WRITE_PERMISSION not granted (e.g. due to install order bug)
      */
