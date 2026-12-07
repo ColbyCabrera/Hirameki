@@ -546,7 +546,6 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.constraintlayout.compose)
-    implementation(libs.coil.compose)
 
     debugImplementation(libs.androidx.fragment.testing.manifest)
 
