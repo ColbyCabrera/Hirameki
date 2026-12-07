@@ -62,11 +62,7 @@ object UsageAnalytics {
         if (!isAvailable) {
             Timber.i("Analytics disabled for this fork; skipping initialization")
             sOptIn = false
-            runCatching {
-                context.sharedPrefs().edit {
-                    putBoolean(ANALYTICS_OPTIN_KEY, false)
-                }
-            }
+            clearAnalyticsOptIn { context.sharedPrefs() }
             return null
         }
         Timber.i("initialize()")
@@ -191,11 +187,7 @@ object UsageAnalytics {
             Timber.i("Analytics disabled for this fork; skipping re-initialization")
             sAnalytics = null
             sOptIn = false
-            runCatching {
-                AnkiDroidApp.sharedPrefs().edit {
-                    putBoolean(ANALYTICS_OPTIN_KEY, false)
-                }
-            }
+            clearAnalyticsOptIn { AnkiDroidApp.sharedPrefs() }
             return
         }
         // send any pending async hits, re-chain default exception handlers and re-init
@@ -325,12 +317,18 @@ object UsageAnalytics {
             if (value) {
                 Timber.i("Analytics disabled for this fork; ignoring opt-in request")
             }
-            runCatching {
-                AnkiDroidApp.sharedPrefs().edit {
-                    putBoolean(ANALYTICS_OPTIN_KEY, false)
-                }
-            }
+            clearAnalyticsOptIn { AnkiDroidApp.sharedPrefs() }
         }
+
+    private inline fun clearAnalyticsOptIn(prefs: () -> SharedPreferences) {
+        try {
+            prefs().edit {
+                putBoolean(ANALYTICS_OPTIN_KEY, false)
+            }
+        } catch (_: Exception) {
+            // Ignore when SharedPreferences is unavailable (e.g., isolated tests)
+        }
+    }
 
     @VisibleForTesting(otherwise = VisibleForTesting.NONE)
     fun resetForTests() {

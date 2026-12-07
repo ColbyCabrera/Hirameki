@@ -892,12 +892,13 @@ class DeckPickerViewModel :
             if (output.hasNewEndpoint() && output.newEndpoint.isNotEmpty()) {
                 Prefs.currentSyncUri = output.newEndpoint
             }
-            when (output.required) {
+            val required = output.required
+            when (required) {
                 SyncStatusResponse.Required.NO_CHANGES -> SyncIconState.Normal
                 SyncStatusResponse.Required.NORMAL_SYNC -> SyncIconState.PendingChanges
                 SyncStatusResponse.Required.FULL_SYNC -> SyncIconState.OneWay
-                SyncStatusResponse.Required.UNRECOGNIZED -> {
-                    Timber.w("Unexpected sync status response: UNRECOGNIZED. Defaulting to Normal.")
+                SyncStatusResponse.Required.UNRECOGNIZED, null -> {
+                    Timber.w("Unexpected sync status response: %s. Defaulting to Normal.", required)
                     SyncIconState.Normal
                 }
             }

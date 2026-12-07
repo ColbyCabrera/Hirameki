@@ -117,6 +117,7 @@ class UniqueArrayList<E> /**
             Arrays.sort(elements, c)
             val i = list.listIterator()
             for (element in elements) {
+                @Suppress("RETURN_VALUE_NOT_USED")
                 i.next()
                 i.set(element)
             }
