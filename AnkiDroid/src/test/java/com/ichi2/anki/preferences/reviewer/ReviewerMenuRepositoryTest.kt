@@ -5,7 +5,6 @@ package com.ichi2.anki.preferences.reviewer
 
 import android.content.SharedPreferences
 import com.github.ivanshafran.sharedpreferencesmock.SPMockBuilder
-import com.ichi2.testutils.common.assertThrows
 import org.hamcrest.MatcherAssert.assertThat
 import org.hamcrest.Matchers.empty
 import org.junit.Assert.assertEquals
@@ -60,18 +59,12 @@ class ReviewerMenuRepositoryTest {
     @Test
     fun `getActionsByMenuDisplayType returns only the selected display types`() {
         val one = repository.getActionsByMenuDisplayTypes(MenuDisplayType.DISABLED, MenuDisplayType.MENU_ONLY)
-        one.getValue(MenuDisplayType.DISABLED)
-        one.getValue(MenuDisplayType.MENU_ONLY)
-        assertThrows<NoSuchElementException> { one.getValue(MenuDisplayType.ALWAYS) }
+        assertEquals(setOf(MenuDisplayType.DISABLED, MenuDisplayType.MENU_ONLY), one.keys)
 
         val two = repository.getActionsByMenuDisplayTypes(MenuDisplayType.ALWAYS, MenuDisplayType.DISABLED, MenuDisplayType.MENU_ONLY)
-        two.getValue(MenuDisplayType.DISABLED)
-        two.getValue(MenuDisplayType.ALWAYS)
-        two.getValue(MenuDisplayType.MENU_ONLY)
+        assertEquals(setOf(MenuDisplayType.ALWAYS, MenuDisplayType.DISABLED, MenuDisplayType.MENU_ONLY), two.keys)
 
         val three = repository.getActionsByMenuDisplayTypes(MenuDisplayType.ALWAYS)
-        three.getValue(MenuDisplayType.ALWAYS)
-        assertThrows<NoSuchElementException> { three.getValue(MenuDisplayType.DISABLED) }
-        assertThrows<NoSuchElementException> { three.getValue(MenuDisplayType.MENU_ONLY) }
+        assertEquals(setOf(MenuDisplayType.ALWAYS), three.keys)
     }
 }

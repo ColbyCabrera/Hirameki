@@ -62,7 +62,11 @@ class OnlyOnceTest : RobolectricTest() {
         preventSimultaneousExecutions(UNIT_TEST) {
             launch {
                 if (shouldCatchException) {
-                    runCatching { function() }
+                    try {
+                        function()
+                    } catch (_: Exception) {
+                        // expected
+                    }
                 } else {
                     function()
                 }

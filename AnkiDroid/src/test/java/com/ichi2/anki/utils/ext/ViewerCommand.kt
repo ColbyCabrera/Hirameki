@@ -14,15 +14,10 @@ fun ViewerCommand.addBinding(
     preferences: SharedPreferences,
     binding: MappableBinding,
 ) {
-    val addAtStart: (MutableList<MappableBinding>, MappableBinding) -> Boolean =
-        { collection, element ->
-            // reorder the elements, moving the added binding to the first position
-            collection.remove(element)
-            collection.add(0, element)
-            true
-        }
     val bindings: MutableList<MappableBinding> = ReviewerBinding.fromPreference(preferences, this)
-    addAtStart(bindings, binding)
+    // reorder the elements, moving the added binding to the first position
+    bindings.remove(binding)
+    bindings.add(0, binding)
     val newValue: String = bindings.toPreferenceString()
     preferences.edit { putString(preferenceKey, newValue) }
 }

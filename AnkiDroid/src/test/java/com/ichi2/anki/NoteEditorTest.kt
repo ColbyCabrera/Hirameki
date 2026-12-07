@@ -1532,7 +1532,7 @@ class NoteEditorTest : RobolectricTest() {
         }
 
         init {
-            assertNotNull(notetype) { "model was null" }
+            assertNotNull(notetype, "model was null")
             this.notetype = notetype
         }
     }

@@ -71,6 +71,7 @@ class PrefsRobolectricTest : RobolectricTest() {
         for (property in Prefs::class.memberProperties) {
             if (property.visibility != KVisibility.PUBLIC) continue
             try {
+                @Suppress("RETURN_VALUE_NOT_USED")
                 property.getter.call(Prefs)
             } catch (e: Exception) {
                 val unwrapped =
@@ -159,6 +160,7 @@ class PrefsRobolectricTest : RobolectricTest() {
             if (property.visibility != KVisibility.PUBLIC) continue
             val keysSizeBefore = keys.size
             try {
+                @Suppress("RETURN_VALUE_NOT_USED")
                 property.getter.call(Prefs)
                 if (keys.size > keysSizeBefore) {
                     propertyNamesAndKeys[property.name] = keys.last()
