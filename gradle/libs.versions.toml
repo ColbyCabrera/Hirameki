@@ -112,7 +112,8 @@ robolectric = "4.18.1"
 searchpreference = "2.7.3"
 seismic = "1.0.3"
 sharedPreferencesMock = "1.2.4"
-slackKeeper = "0.16.1"
+# https://github.com/usefulness/keeper/releases (AGP 9 fork of slackhq/keeper)
+keeper = "0.19.0"
 # https://github.com/qos-ch/slf4j
 # Logs reach Timber through com.ichi2.anki.logging.TimberServiceProvider
 slf4jApi = "2.0.20"
@@ -254,4 +255,4 @@ compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "
 
 ktlint-gradle-plugin = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintGradlePlugin" }
 
-keeper = { id = "com.slack.keeper", version.ref = "slackKeeper" }
+keeper = { id = "io.github.usefulness.keeper", version.ref = "keeper" }
