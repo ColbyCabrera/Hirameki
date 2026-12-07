@@ -37,6 +37,7 @@ class PrefsTest {
         for (property in Prefs::class.memberProperties) {
             if (property.visibility != KVisibility.PUBLIC || property !is KMutableProperty<*>) continue
 
+            @Suppress("RETURN_VALUE_NOT_USED")
             property.getter.call(Prefs)
             val getterKey = lastKey
 

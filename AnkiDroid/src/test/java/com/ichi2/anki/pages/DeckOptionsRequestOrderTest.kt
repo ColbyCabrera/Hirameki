@@ -82,7 +82,8 @@ class DeckOptionsRequestOrderTest : RobolectricTest() {
 
                 if (stopped) controller.start().resume().visible()
                 testScheduler.runCurrent()
-                save.await().getOrThrow()
+                val saveError = save.await().exceptionOrNull()
+                if (saveError != null) throw saveError
                 close.await()
                 testScheduler.runCurrent()
                 advanceRobolectricLooper()
