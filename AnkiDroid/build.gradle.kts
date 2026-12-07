@@ -279,12 +279,10 @@ extensions.configure<ApplicationExtension> {
 
         getByName("release") {
             val minify = System.getenv("MINIFY_ENABLED")?.let { it != "false" } ?: true
-            isMinifyEnabled = minify
-            isShrinkResources = minify
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro",
-            )
+            optimization {
+                enable = minify
+            }
+            proguardFiles("proguard-rules.pro")
             testProguardFile("proguard-test-rules.pro")
             signingConfig = signingConfigs.getByName("release")
 
