@@ -2,7 +2,7 @@
 activityCompose = "1.13.0"
 compileSdk = "37"
 compileSdkMinor = "1"
-composeBomVersion = "2026.11.01"
+composeBomVersion = "2026.12.00"
 nav3Core = "1.2.2"
 lifecycleViewmodelNav3 = "2.11.1"
 
@@ -103,7 +103,7 @@ materialTapTargetPrompt = "3.3.2"
 mockitoCore = "5.25.0"
 mockitoInline = "5.2.0"
 mockitoKotlin = "6.4.0" # maybe can remove mockitoCore and its usage with release > 5.4.0
-mockk = "1.14.12"
+mockk = "1.14.13"
 okhttp = "5.5.1"
 # https://github.com/protocolbuffers/protobuf/releases
 protobufKotlinLite = "4.36.2"
