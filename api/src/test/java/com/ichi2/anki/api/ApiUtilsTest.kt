@@ -47,6 +47,12 @@ internal class ApiUtilsTest {
     }
 
     @Test
+    fun joinTagsShouldReplaceSpacesWithUnderscores() {
+        val tags = setOf("A B", "C D E", "F")
+        assertEquals("A_B C_D_E F", Utils.joinTags(tags))
+    }
+
+    @Test
     fun joinTagsShouldReturnEmptyStringWhenSetIsNull() {
         assertEquals("", Utils.joinTags(null))
     }
