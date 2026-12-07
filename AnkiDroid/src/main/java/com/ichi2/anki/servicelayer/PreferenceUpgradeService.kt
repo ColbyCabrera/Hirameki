@@ -415,18 +415,11 @@ object PreferenceUpgradeService {
 
                 // add to the binding_COMMANDNAME preference
                 val mappableBinding = ReviewerBinding(binding, CardSide.BOTH)
-                val addAtEnd: (MutableList<MappableBinding>, MappableBinding) -> Boolean =
-                    { collection, element ->
-                        // do not reorder the elements
-                        if (collection.contains(element)) {
-                            false
-                        } else {
-                            collection.add(element)
-                            true
-                        }
-                    }
                 val bindings: MutableList<MappableBinding> = ReviewerBinding.fromPreference(preferences, command)
-                addAtEnd(bindings, mappableBinding)
+                // do not reorder the elements
+                if (mappableBinding !in bindings) {
+                    bindings.add(mappableBinding)
+                }
                 val newValue: String = bindings.toPreferenceString()
                 preferences.edit { putString(command.preferenceKey, newValue) }
             }

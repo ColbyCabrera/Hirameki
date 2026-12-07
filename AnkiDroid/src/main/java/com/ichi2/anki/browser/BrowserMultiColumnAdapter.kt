@@ -79,7 +79,7 @@ class BrowserMultiColumnAdapter(
                 }
 
                 // recreate the columns and the dividers
-                (1..value).map { index ->
+                repeat(value) {
                     inflate(R.layout.browser_column_cell).apply {
                         columnViews.add(this as TextView)
                     }
