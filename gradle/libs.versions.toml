@@ -5,6 +5,7 @@ compileSdkMinor = "1"
 composeBomVersion = "2026.12.00"
 nav3Core = "1.2.2"
 lifecycleViewmodelNav3 = "2.11.1"
+navigationevent = "1.2.0"
 
 # Changing minSdk means newer AnkiDroid versions will not support older devices.
 minSdk = "31"  # also in testlib/build.gradle.kts
@@ -197,6 +198,9 @@ androidx-constraintlayout-compose = { module = "androidx.constraintlayout:constr
 androidx-navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "nav3Core" }
 androidx-navigation3-ui = { module = "androidx.navigation3:navigation3-ui", version.ref = "nav3Core" }
 androidx-lifecycle-viewmodel-navigation3 = { module = "androidx.lifecycle:lifecycle-viewmodel-navigation3", version.ref = "lifecycleViewmodelNav3" }
+# Pinned: 1.1.x throws "This input is not added to any dispatcher." on predictive back with a Compose popup open; 1.2.0 ignores late progress events.
+# TODO: remove this alias, its `navigationevent` version and its use in AnkiDroid/build.gradle.kts once Compose/navigation3 pull in 1.2.0+ transitively.
+androidx-navigationevent = { module = "androidx.navigationevent:navigationevent", version.ref = "navigationevent" }
 
 #testing libs
 androidx-espresso-contrib = { module = "androidx.test.espresso:espresso-contrib", version.ref = "espresso" }
