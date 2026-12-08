@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (c) 2015 Ryan Annis <squeenix@live.ca>
 // SPDX-FileCopyrightText: Copyright (c) 2015 Timothy Rae <perceptualchaos2@gmail.com>
+// SPDX-FileCopyrightText: 2026 Ashish Yadav <48384865+criticalAY@users.noreply.github.com>
 
 package com.ichi2.anki
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Bundle
 import android.text.InputType
@@ -21,6 +23,8 @@ import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AlertDialog
 import androidx.core.os.BundleCompat
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withStarted
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.ichi2.anki.CollectionManager.TR
@@ -32,6 +36,7 @@ import com.ichi2.anki.dialogs.LocaleSelectionDialog.Companion.KEY_SELECTED_LOCAL
 import com.ichi2.anki.dialogs.LocaleSelectionDialog.Companion.REQUEST_HINT_LOCALE_SELECTION
 import com.ichi2.anki.dialogs.NoteTypeFieldEditorContextMenu.Companion.newInstance
 import com.ichi2.anki.dialogs.NoteTypeFieldEditorContextMenu.NoteTypeFieldEditorContextMenuAction
+import com.ichi2.anki.dialogs.registerConfirmationHandler
 import com.ichi2.anki.libanki.Collection
 import com.ichi2.anki.libanki.Fields
 import com.ichi2.anki.libanki.NotetypeJson
@@ -43,6 +48,7 @@ import com.ichi2.anki.utils.ext.setCompoundDrawablesRelativeWithIntrinsicBoundsK
 import com.ichi2.anki.utils.ext.setFragmentResultListener
 import com.ichi2.anki.utils.ext.showDialogFragment
 import com.ichi2.ui.FixedEditText
+import com.ichi2.utils.BundleUtils.getNullableLong
 import com.ichi2.utils.customView
 import com.ichi2.utils.getInputField
 import com.ichi2.utils.input
@@ -51,6 +57,7 @@ import com.ichi2.utils.positiveButton
 import com.ichi2.utils.show
 import com.ichi2.utils.title
 import com.ichi2.widget.WidgetStatus
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONException
 import timber.log.Timber
@@ -59,7 +66,16 @@ import java.util.Locale
 @NeedsTest("perform one action, then another")
 class NoteTypeFieldEditor : AnkiActivity() {
     // Position of the current field selected
-    private var currentPos = 0
+    private val currentPos: Int
+        get() {
+            val name = selectedFieldName ?: return 0
+            val index = fieldsLabels.indexOf(name)
+            val id = selectedFieldId
+            return if (index == -1 || id == null || noteFields[index].id == id) index else -1
+        }
+    private var selectedFieldName: String? = null
+    private var selectedFieldId: Long? = null
+    private var pendingInput: Bundle? = null
     private lateinit var fieldsListView: ListView
     private var fieldNameInput: EditText? = null
 
@@ -84,6 +100,11 @@ class NoteTypeFieldEditor : AnkiActivity() {
             return
         }
         super.onCreate(savedInstanceState)
+        savedInstanceState?.let {
+            selectedFieldName = it.getString(STATE_SELECTED_FIELD)
+            selectedFieldId = it.getNullableLong(STATE_SELECTED_FIELD_ID)
+            pendingInput = it.getBundle(STATE_PENDING_INPUT)
+        }
         setContentView(R.layout.note_type_field_editor)
         fieldsListView = findViewById(R.id.note_type_editor_fields)
         enableToolbar().apply {
@@ -91,18 +112,25 @@ class NoteTypeFieldEditor : AnkiActivity() {
             subtitle = intent.getStringExtra("title")
         }
         startLoadingCollection()
-        setFragmentResultListener(REQUEST_HINT_LOCALE_SELECTION) { _, bundle ->
-            val selectedLocale =
-                BundleCompat.getSerializable(
-                    bundle,
-                    KEY_SELECTED_LOCALE,
-                    Locale::class.java,
-                )
-            if (selectedLocale != null) {
-                addFieldLocaleHint(selectedLocale)
-            }
-            dismissAllDialogFragments()
+        setFragmentResultListener(REQUEST_HINT_LOCALE_SELECTION, ::onDialogInput)
+        for (
+        requestKey in listOf(
+            REQUEST_ADD_FIELD,
+            REQUEST_DELETE_FIELD,
+            REQUEST_RENAME_FIELD,
+            REQUEST_REPOSITION_FIELD,
+            REQUEST_SORT_FIELD,
+        )
+        ) {
+            registerConfirmationHandler(requestKey) { result -> onDialogInput(requestKey, result) }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(STATE_SELECTED_FIELD, selectedFieldName)
+        selectedFieldId?.let { outState.putLong(STATE_SELECTED_FIELD_ID, it) }
+        outState.putBundle(STATE_PENDING_INPUT, pendingInput)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onStop() {
@@ -124,6 +152,117 @@ class NoteTypeFieldEditor : AnkiActivity() {
     override fun onCollectionLoaded(col: Collection) {
         super.onCollectionLoaded(col)
         initialize()
+        if (notetypeBackup == null) return
+        val pending = pendingInput ?: return
+        lifecycleScope.launch {
+            withStarted {
+                pendingInput = null
+                val key = checkNotNull(pending.getString(PENDING_KEY)) { "key: '$PENDING_KEY' not found" }
+                applyDialogInput(key, pending.getBundle(PENDING_VALUE) ?: Bundle())
+            }
+        }
+    }
+
+    private fun onDialogInput(
+        key: String,
+        result: Bundle,
+    ) {
+        if (notetypeBackup == null) {
+            if (pendingInput != null) {
+                Timber.i("Ignoring %s while an earlier input waits for the collection", key)
+                return
+            }
+            pendingInput =
+                Bundle().apply {
+                    putString(PENDING_KEY, key)
+                    putBundle(PENDING_VALUE, result)
+                }
+        } else {
+            applyDialogInput(key, result)
+        }
+    }
+
+    @SuppressLint("ThreadConstraint", "WrongThread")
+    private fun applyDialogInput(
+        key: String,
+        result: Bundle,
+    ) {
+        if (key != REQUEST_ADD_FIELD && currentPos == -1) {
+            Timber.w("The chosen field is no longer in the note type")
+            dismissAllDialogFragments()
+            return
+        }
+        when (key) {
+            INPUT_CONTEXT_MENU_ACTION -> {
+                val action = checkNotNull(result.getString(INPUT_ACTION)) { "key: '$INPUT_ACTION' not found" }
+                performAction(NoteTypeFieldEditorContextMenuAction.valueOf(action))
+            }
+            REQUEST_HINT_LOCALE_SELECTION -> {
+                val selectedLocale =
+                    BundleCompat.getSerializable(
+                        result,
+                        KEY_SELECTED_LOCALE,
+                        Locale::class.java,
+                    )
+                if (selectedLocale != null) {
+                    addFieldLocaleHint(selectedLocale)
+                }
+                dismissAllDialogFragments()
+            }
+            REQUEST_ADD_FIELD -> {
+                val fieldName = result.getString(RESULT_FIELD_NAME) ?: return
+                if (fieldName in fieldsLabels) {
+                    showThemedToast(this, resources.getString(R.string.toast_duplicate_field), true)
+                    return
+                }
+                try {
+                    addField(fieldName, false)
+                } catch (e: ConfirmModSchemaException) {
+                    e.log()
+                    // This should never be thrown
+                }
+            }
+            REQUEST_DELETE_FIELD -> {
+                if (fieldsLabels.size < 2) {
+                    showThemedToast(this, resources.getString(R.string.toast_last_field), true)
+                    dismissAllDialogFragments()
+                    return
+                }
+                getColUnsafe.modSchemaNoCheck()
+                deleteField()
+
+                // This ensures that the context menu closes after the field has been deleted
+                supportFragmentManager.popBackStackImmediate(
+                    null,
+                    FragmentManager.POP_BACK_STACK_INCLUSIVE,
+                )
+            }
+            REQUEST_RENAME_FIELD -> {
+                val fieldName = result.getString(RESULT_FIELD_NAME) ?: return
+                if (fieldName in fieldsLabels) {
+                    showThemedToast(this, resources.getString(R.string.toast_duplicate_field), true)
+                    return
+                }
+                getColUnsafe.modSchemaNoCheck()
+                try {
+                    renameField(fieldName)
+                } catch (e: ConfirmModSchemaException) {
+                    e.log()
+                    // This should never be thrown
+                }
+            }
+            REQUEST_REPOSITION_FIELD ->
+                try {
+                    getColUnsafe.modSchemaNoCheck()
+                    repositionField(result.getInt(RESULT_FIELD_INDEX))
+                } catch (e: JSONException) {
+                    throw RuntimeException(e)
+                }
+            REQUEST_SORT_FIELD -> {
+                getColUnsafe.modSchemaNoCheck()
+                launchCatchingTask { changeSortField(notetype, currentPos) }
+            }
+        }
     }
 
     // ----------------------------------------------------------------------------
@@ -150,7 +289,8 @@ class NoteTypeFieldEditor : AnkiActivity() {
         fieldsListView.onItemClickListener =
             AdapterView.OnItemClickListener { _, _, position: Int, _ ->
                 showDialogFragment(newInstance(fieldsLabels[position]))
-                currentPos = position
+                selectedFieldName = fieldsLabels[position]
+                selectedFieldId = noteFields[position].id
             }
     }
     // ----------------------------------------------------------------------------
@@ -209,19 +349,13 @@ class NoteTypeFieldEditor : AnkiActivity() {
                         e.log()
 
                         // Create dialogue to for schema change
-                        val c = ConfirmationDialog()
-                        c.setArgs(resources.getString(R.string.full_sync_confirmation))
-                        val confirm =
-                            Runnable {
-                                try {
-                                    addField(fieldName, false)
-                                } catch (e1: ConfirmModSchemaException) {
-                                    e1.log()
-                                    // This should never be thrown
-                                }
-                            }
-                        c.setConfirm(confirm)
-                        this@NoteTypeFieldEditor.showDialogFragment(c)
+                        this@NoteTypeFieldEditor.showDialogFragment(
+                            ConfirmationDialog.newFullSyncInstance(
+                                context = this@NoteTypeFieldEditor,
+                                requestKey = REQUEST_ADD_FIELD,
+                                result = Bundle().apply { putString(RESULT_FIELD_NAME, fieldName) },
+                            ),
+                        )
                     }
                     getColUnsafe.notetypes.update(notetype)
                     initialize()
@@ -261,32 +395,23 @@ class NoteTypeFieldEditor : AnkiActivity() {
      * Creates a dialog to delete the currently selected field
      */
     private fun deleteFieldDialog() {
-        val confirm =
-            Runnable {
-                getColUnsafe.modSchemaNoCheck()
-                deleteField()
-
-                // This ensures that the context menu closes after the field has been deleted
-                supportFragmentManager.popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
-            }
-
         if (fieldsLabels.size < 2) {
             showThemedToast(this, resources.getString(R.string.toast_last_field), true)
         } else {
             try {
                 getColUnsafe.modSchema()
-                ConfirmationDialog().let {
-                    it.setArgs(resources.getString(R.string.field_delete_warning))
-                    it.setConfirm(confirm)
-                    showDialogFragment(it)
-                }
+                val fieldName = noteFields[currentPos].name
+                showDialogFragment(
+                    ConfirmationDialog.newInstance(
+                        requestKey = REQUEST_DELETE_FIELD,
+                        title = fieldName,
+                        message = resources.getString(R.string.field_delete_warning),
+                        positiveButtonText = getString(R.string.dialog_positive_delete),
+                    ),
+                )
             } catch (e: ConfirmModSchemaException) {
                 e.log()
-                ConfirmationDialog().let {
-                    it.setConfirm(confirm)
-                    it.setArgs(resources.getString(R.string.full_sync_confirmation))
-                    showDialogFragment(it)
-                }
+                showDialogFragment(ConfirmationDialog.newFullSyncInstance(this, REQUEST_DELETE_FIELD))
             }
         }
     }
@@ -332,26 +457,23 @@ class NoteTypeFieldEditor : AnkiActivity() {
                         return@positiveButton
                     }
                     // Field is valid, now rename
+                    val fieldLabel =
+                        fieldNameInput.text
+                            .toString()
+                            .replace("[\\n\\r]".toRegex(), "")
                     try {
-                        renameField()
+                        renameField(fieldLabel)
                     } catch (e: ConfirmModSchemaException) {
                         e.log()
 
                         // Handler mod schema confirmation
-                        val c = ConfirmationDialog()
-                        c.setArgs(resources.getString(R.string.full_sync_confirmation))
-                        val confirm =
-                            Runnable {
-                                getColUnsafe.modSchemaNoCheck()
-                                try {
-                                    renameField()
-                                } catch (e1: ConfirmModSchemaException) {
-                                    e1.log()
-                                    // This should never be thrown
-                                }
-                            }
-                        c.setConfirm(confirm)
-                        this@NoteTypeFieldEditor.showDialogFragment(c)
+                        this@NoteTypeFieldEditor.showDialogFragment(
+                            ConfirmationDialog.newFullSyncInstance(
+                                context = this@NoteTypeFieldEditor,
+                                requestKey = REQUEST_RENAME_FIELD,
+                                result = Bundle().apply { putString(RESULT_FIELD_NAME, fieldLabel) },
+                            ),
+                        )
                     }
                 }
                 negativeButton(R.string.dialog_cancel)
@@ -405,19 +527,13 @@ class NoteTypeFieldEditor : AnkiActivity() {
                 e.log()
 
                 // Handle mod schema confirmation
-                val c = ConfirmationDialog()
-                c.setArgs(resources.getString(R.string.full_sync_confirmation))
-                val confirm =
-                    Runnable {
-                        try {
-                            getColUnsafe.modSchemaNoCheck()
-                            repositionField(newPosition - 1)
-                        } catch (e1: JSONException) {
-                            throw RuntimeException(e1)
-                        }
-                    }
-                c.setConfirm(confirm)
-                this@NoteTypeFieldEditor.showDialogFragment(c)
+                this@NoteTypeFieldEditor.showDialogFragment(
+                    ConfirmationDialog.newFullSyncInstance(
+                        context = this@NoteTypeFieldEditor,
+                        requestKey = REQUEST_REPOSITION_FIELD,
+                        result = Bundle().apply { putInt(RESULT_FIELD_INDEX, newPosition - 1) },
+                    ),
+                )
             }
         }
     }
@@ -449,12 +565,13 @@ class NoteTypeFieldEditor : AnkiActivity() {
      * Renames the current field
      */
     @Throws(ConfirmModSchemaException::class)
-    private fun renameField() {
-        val fieldLabel =
+    private fun renameField(
+        fieldLabel: String =
             fieldNameInput!!
                 .text
                 .toString()
-                .replace("[\\n\\r]".toRegex(), "")
+                .replace("[\\n\\r]".toRegex(), ""),
+    ) {
         val field = noteFields[currentPos]
         getColUnsafe.notetypes.renameFieldLegacy(notetype, field, fieldLabel)
         initialize()
@@ -470,15 +587,7 @@ class NoteTypeFieldEditor : AnkiActivity() {
         } catch (e: ConfirmModSchemaException) {
             e.log()
             // Handler mMod schema confirmation
-            val c = ConfirmationDialog()
-            c.setArgs(resources.getString(R.string.full_sync_confirmation))
-            val confirm =
-                Runnable {
-                    getColUnsafe.modSchemaNoCheck()
-                    launchCatchingTask { changeSortField(notetype, currentPos) }
-                }
-            c.setConfirm(confirm)
-            this@NoteTypeFieldEditor.showDialogFragment(c)
+            this@NoteTypeFieldEditor.showDialogFragment(ConfirmationDialog.newFullSyncInstance(this, REQUEST_SORT_FIELD))
         }
     }
 
@@ -510,6 +619,13 @@ class NoteTypeFieldEditor : AnkiActivity() {
     }
 
     fun handleAction(contextMenuAction: NoteTypeFieldEditorContextMenuAction) {
+        onDialogInput(
+            INPUT_CONTEXT_MENU_ACTION,
+            Bundle().apply { putString(INPUT_ACTION, contextMenuAction.name) },
+        )
+    }
+
+    private fun performAction(contextMenuAction: NoteTypeFieldEditorContextMenuAction) {
         when (contextMenuAction) {
             NoteTypeFieldEditorContextMenuAction.Sort -> sortByField()
             NoteTypeFieldEditorContextMenuAction.Reposition -> repositionFieldDialog()
@@ -561,6 +677,23 @@ class NoteTypeFieldEditor : AnkiActivity() {
                 if (index == notetype.sortf) NodetypeKind.SORT else NodetypeKind.UNDEFINED,
             )
         }
+
+    companion object {
+        private const val STATE_SELECTED_FIELD = "selectedField"
+        private const val STATE_SELECTED_FIELD_ID = "selectedFieldId"
+        private const val STATE_PENDING_INPUT = "pendingInput"
+        private const val PENDING_KEY = "key"
+        private const val PENDING_VALUE = "value"
+        private const val INPUT_CONTEXT_MENU_ACTION = "context_menu_action"
+        private const val INPUT_ACTION = "action"
+        private const val REQUEST_ADD_FIELD = "request_add_field"
+        private const val REQUEST_DELETE_FIELD = "request_delete_field"
+        private const val REQUEST_RENAME_FIELD = "request_rename_field"
+        private const val REQUEST_REPOSITION_FIELD = "request_reposition_field"
+        private const val REQUEST_SORT_FIELD = "request_sort_field"
+        private const val RESULT_FIELD_NAME = "field_name"
+        private const val RESULT_FIELD_INDEX = "field_index"
+    }
 }
 
 enum class NodetypeKind {
