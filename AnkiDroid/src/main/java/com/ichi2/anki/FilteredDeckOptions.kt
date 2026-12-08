@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (c) 2009 Casey Link <unnamedrambler@gmail.com>
 // SPDX-FileCopyrightText: Copyright (c) 2012 Norbert Nagold <norbert.nagold@gmail.com>
+// SPDX-FileCopyrightText: 2026 David Allison <62114487+david-allison@users.noreply.github.com>
 
 @file:Suppress("DEPRECATION") // #3625 android.preference deprecation
 
@@ -16,6 +17,7 @@ import android.preference.ListPreference
 import android.preference.Preference
 import android.preference.PreferenceCategory
 import androidx.annotation.CheckResult
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.edit
 import anki.decks.Deck
 import com.ichi2.anki.CollectionManager.TR
@@ -377,24 +379,32 @@ class FilteredDeckOptions :
 
     @Suppress("deprecation") // Tracked as #5019 on GitHub
     private fun buildLists() {
-        val selectionOrderValues = CardSelectionOrder.entries - CardSelectionOrder.UNRECOGNIZED
+        val fsrsEnabled = col.config.get<Boolean>("fsrs") ?: false
+        val selectionOrderValues = availableSelectionOrders(fsrsEnabled)
 
         val displayStrings = selectionOrderValues.map { it.toDisplayString(TR) }.toTypedArray()
         val values = selectionOrderValues.map { it.number.toString() }.toTypedArray()
 
-        (findPreference("order") as ListPreference).apply {
-            entries = displayStrings
-            entryValues = values
-            value =
-                pref.getString("order", CardSelectionOrder.OLDEST_REVIEWED_FIRST.number.toString())
-        }
+        val orderPref = findPreference("order") as ListPreference
+        val order2Pref = findPreference("order_2") as ListPreference
 
-        (findPreference("order_2") as ListPreference).apply {
-            entries = displayStrings
-            entryValues = values
-            if (pref.secondFilter) {
-                value = pref.getString("order_2", CardSelectionOrder.ADDED.number.toString())
-            }
+        orderPref.entries = displayStrings
+        orderPref.entryValues = values
+        order2Pref.entries = displayStrings
+        order2Pref.entryValues = values
+
+        orderPref.value =
+            resolveSelectionOrder(
+                pref.getString("order", CardSelectionOrder.OLDEST_REVIEWED_FIRST.number.toString()),
+                selectionOrderValues,
+            ).number.toString()
+
+        if (pref.secondFilter) {
+            order2Pref.value =
+                resolveSelectionOrder(
+                    pref.getString("order_2", CardSelectionOrder.ADDED.number.toString()),
+                    selectionOrderValues,
+                ).number.toString()
         }
     }
 
@@ -448,6 +458,27 @@ class FilteredDeckOptions :
     companion object {
         private const val EXTRAS_DECK_ID = "did"
         private const val EXTRAS_SEARCH = "search"
+
+        private val FSRS_ONLY_ORDERS =
+            setOf(
+                CardSelectionOrder.RETRIEVABILITY_ASCENDING,
+                CardSelectionOrder.RETRIEVABILITY_DESCENDING,
+            )
+
+        @VisibleForTesting
+        internal fun availableSelectionOrders(fsrsEnabled: Boolean): List<Deck.Filtered.SearchTerm.Order> =
+            CardSelectionOrder.entries.filter { order ->
+                order != CardSelectionOrder.UNRECOGNIZED && (fsrsEnabled || order !in FSRS_ONLY_ORDERS)
+            }
+
+        @VisibleForTesting
+        internal fun resolveSelectionOrder(
+            savedOrder: String?,
+            availableOrders: List<Deck.Filtered.SearchTerm.Order>,
+        ): Deck.Filtered.SearchTerm.Order {
+            val parsedOrder = savedOrder?.toIntOrNull()?.let { CardSelectionOrder.forNumber(it) }
+            return parsedOrder?.takeIf { it in availableOrders } ?: CardSelectionOrder.RANDOM
+        }
 
         @CheckResult
         fun getIntent(
