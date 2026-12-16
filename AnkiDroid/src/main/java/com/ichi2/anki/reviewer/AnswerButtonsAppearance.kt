@@ -16,7 +16,7 @@ import com.ichi2.anki.settings.enums.MoreOptionsPosition
  */
 @Immutable
 data class AnswerButtonsAppearance(
-    val layout: AnswerButtonsLayout = AnswerButtonsLayout.FLOATING,
+    val layout: AnswerButtonsLayout = AnswerButtonsLayout.DOCKED,
     val moreOptionsPosition: MoreOptionsPosition = MoreOptionsPosition.START,
     val showBadges: Boolean = true,
     val colorize: Boolean = false,

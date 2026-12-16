@@ -56,7 +56,7 @@
             android:title="@string/colorize_answer_buttons"
             android:summary="@string/colorize_answer_buttons_summ" />
         <ListPreference
-            android:defaultValue="@string/answer_buttons_layout_floating_value"
+            android:defaultValue="@string/answer_buttons_layout_docked_value"
             android:entries="@array/answer_buttons_layout_entries"
             android:entryValues="@array/answer_buttons_layout_values"
             android:key="@string/answer_buttons_layout_key"
