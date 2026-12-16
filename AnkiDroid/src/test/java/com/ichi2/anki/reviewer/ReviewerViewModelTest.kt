@@ -15,11 +15,15 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.withContext
 import net.ankiweb.rsdroid.BackendException
 import org.hamcrest.MatcherAssert.assertThat
 import org.hamcrest.Matchers.containsString
@@ -342,6 +346,54 @@ class ReviewerViewModelTest : RobolectricTest() {
                 equalTo(2L),
             )
         }
+
+    @Test
+    fun `a rating sent while question audio is still stopping is not dropped`() =
+        runTest {
+            val rated = addBasicNote("Front 1", "Back 1").firstCard().id
+            addBasicNote("Front 2", "Back 2")
+            val viewModel = viewModelWithAnswerShownWhileAudioStops()
+
+            viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD))
+            testScheduler.advanceUntilIdle()
+            advanceRobolectricLooper()
+
+            assertThat("the rating was recorded", col.getCard(rated).reps, equalTo(1))
+            assertThat("the next card is shown", viewModel.state.value.cardDisplayIndex, equalTo(2L))
+        }
+
+    @Test
+    fun `a double-tapped rating does not grade the next card unseen`() =
+        runTest {
+            addBasicNote("Front 1", "Back 1")
+            val next = addBasicNote("Front 2", "Back 2").firstCard().id
+            addBasicNote("Front 3", "Back 3")
+            val viewModel = viewModelWithAnswerShownWhileAudioStops()
+
+            repeat(2) { viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD)) }
+            testScheduler.advanceUntilIdle()
+            advanceRobolectricLooper()
+
+            assertThat("the next card was not graded", col.getCard(next).reps, equalTo(0))
+            assertThat("the next card is shown", viewModel.state.value.cardDisplayIndex, equalTo(2L))
+        }
+
+    /**
+     * Shows the answer while the question's audio is slow to stop (as `MediaPlayer.prepare()` can
+     * be), leaving the show-answer action in flight after the answer buttons appear (#284).
+     */
+    private fun TestScope.viewModelWithAnswerShownWhileAudioStops(): ReviewerViewModel {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val viewModel = ReviewerViewModel(ApplicationProvider.getApplicationContext(), testDispatcher)
+        testScheduler.advanceUntilIdle()
+        advanceRobolectricLooper()
+
+        viewModel.cardMediaPlayer.playAvTagsJob = launch(testDispatcher) { withContext(NonCancellable) { delay(1_000) } }
+        viewModel.onEvent(ReviewerEvent.ShowAnswer)
+        testScheduler.runCurrent()
+        assertThat("answer buttons are visible", viewModel.state.value.isAnswerShown, equalTo(true))
+        return viewModel
+    }
 
     @Test
     fun `answering same card in 1-card deck increments cardDisplayIndex`() =

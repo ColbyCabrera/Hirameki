@@ -397,8 +397,8 @@ class ReviewerViewModel(
     }
 
     /**
-     * Enqueues a card action behind the current in-flight action instead of dropping it.
-     * This is used for delete undo so it still runs if a delete-triggered reload is completing.
+     * Enqueues a card action behind the current in-flight action instead of dropping it, so a
+     * user's undo or rating still runs if an earlier action (e.g. a reload) is completing.
      */
     private fun enqueueCardAction(block: suspend () -> Unit) {
         val currentJob = cardActionJob
@@ -933,7 +933,11 @@ class ReviewerViewModel(
     private fun rateCard(rating: CardAnswer.Rating) {
         val queue = queueState ?: return
 
-        launchCardAction {
+        // Queued, not dropped: showing the answer can still be stopping the question's audio
+        // after the answer buttons appear (#284).
+        enqueueCardAction {
+            // The card the user rated is no longer on screen, e.g. a double-tap already graded it
+            if (queueState !== queue) return@enqueueCardAction
             var wasLeech = false
             try {
                 withCol {
@@ -948,7 +952,7 @@ class ReviewerViewModel(
                 // this crashed the app, which then reopened on the deck list.
                 Timber.w(e, "Answer refused for a stale queue; reloading")
                 loadCardSuspend()
-                return@launchCardAction
+                return@enqueueCardAction
             }
 
             if (rating == CardAnswer.Rating.AGAIN && wasLeech) {
