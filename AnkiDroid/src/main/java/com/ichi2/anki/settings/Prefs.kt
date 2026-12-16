@@ -259,7 +259,7 @@ object Prefs {
         get() = getEnum(R.string.reviewer_toolbar_position_key, ToolbarPosition.TOP)
 
     val answerButtonsLayout: AnswerButtonsLayout
-        get() = getEnum(R.string.answer_buttons_layout_key, AnswerButtonsLayout.FLOATING)
+        get() = getEnum(R.string.answer_buttons_layout_key, AnswerButtonsLayout.DOCKED)
 
     val moreOptionsPosition: MoreOptionsPosition
         get() = getEnum(R.string.more_options_position_key, MoreOptionsPosition.START)

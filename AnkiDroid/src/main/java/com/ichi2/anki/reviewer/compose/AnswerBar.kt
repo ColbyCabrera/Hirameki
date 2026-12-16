@@ -304,7 +304,7 @@ private val previewNextTimes = listOf("1m", "2d", "4d", "7d")
 @Composable
 private fun AnswerBarPreview(
     state: AnswerBarState,
-    appearance: AnswerButtonsAppearance = AnswerButtonsAppearance(),
+    appearance: AnswerButtonsAppearance,
 ) {
     AnkiDroidTheme {
         AnswerBar(
@@ -320,11 +320,19 @@ private fun AnswerBarPreview(
 
 @Preview(name = "Floating: Show Answer", showBackground = true)
 @Composable
-private fun FloatingShowAnswerPreview() = AnswerBarPreview(AnswerBarState(isAnswerShown = false, nextTimes = emptyList()))
+private fun FloatingShowAnswerPreview() =
+    AnswerBarPreview(
+        AnswerBarState(isAnswerShown = false, nextTimes = emptyList()),
+        AnswerButtonsAppearance(layout = AnswerButtonsLayout.FLOATING),
+    )
 
 @Preview(name = "Floating: Rating Buttons", showBackground = true)
 @Composable
-private fun FloatingRatingPreview() = AnswerBarPreview(AnswerBarState(isAnswerShown = true, nextTimes = previewNextTimes))
+private fun FloatingRatingPreview() =
+    AnswerBarPreview(
+        AnswerBarState(isAnswerShown = true, nextTimes = previewNextTimes),
+        AnswerButtonsAppearance(layout = AnswerButtonsLayout.FLOATING),
+    )
 
 @Preview(name = "Docked: Show Answer", showBackground = true)
 @Composable
