@@ -53,6 +53,7 @@ import com.ichi2.anki.utils.CollectionPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -396,6 +397,14 @@ class ReviewerViewModel(
         cardActions.trySend(action)
     }
 
+    private inline fun <reified P : CardPhase.Active> enqueueForPhase(crossinline action: suspend (P) -> Unit) {
+        val displayIndex = (_state.value.phase as? P)?.cardDisplayIndex ?: return
+        enqueue {
+            val current = (_state.value.phase as? P)?.takeIf { it.cardDisplayIndex == displayIndex } ?: return@enqueue
+            action(current)
+        }
+    }
+
     private fun signalSideShown(
         side: CardSide,
         autoplaysMedia: Boolean,
@@ -410,7 +419,7 @@ class ReviewerViewModel(
         )
     }
 
-    init {
+    private val actorJob: Job =
         viewModelScope.launch(dispatcher) {
             for (action in cardActions) {
                 try {
@@ -422,10 +431,13 @@ class ReviewerViewModel(
                 }
             }
         }
+
+    init {
         onEvent(ReviewerEvent.LoadInitialCard)
     }
 
     override fun onCleared() {
+        cardActions.close()
         cardMediaPlayer.close()
     }
 
@@ -767,20 +779,25 @@ class ReviewerViewModel(
      */
     internal suspend fun loadCardSuspend() {
         val done = CompletableDeferred<Unit>()
-        val sent =
-            cardActions.trySend {
-                try {
-                    loadCard(forceNewPresentation = false)
-                    done.complete(Unit)
-                } catch (e: Throwable) {
-                    done.completeExceptionally(e)
-                    throw e
+        val onActorStopped = actorJob.invokeOnCompletion { done.cancel() }
+        try {
+            val sent =
+                cardActions.trySend {
+                    try {
+                        loadCard(forceNewPresentation = false)
+                        done.complete(Unit)
+                    } catch (e: Throwable) {
+                        done.completeExceptionally(e)
+                        throw e
+                    }
                 }
+            if (sent.isSuccess) {
+                done.await()
+            } else {
+                done.cancel()
             }
-        if (sent.isSuccess) {
-            done.await()
-        } else {
-            done.cancel()
+        } finally {
+            onActorStopped.dispose()
         }
     }
 
@@ -916,92 +933,71 @@ class ReviewerViewModel(
         }
     }
 
-    private fun showAnswer() {
-        val displayIndex = (_state.value.phase as? CardPhase.Question)?.cardDisplayIndex ?: return
-        enqueue { showAnswerFor(displayIndex) }
-    }
+    private fun showAnswer() =
+        enqueueForPhase<CardPhase.Question> { question ->
+            val showAudioPlayButtons = !CollectionPreferences.getHidePlayAudioButtons()
+            val typedAnswer = _state.value.typedAnswer
 
-    private suspend fun showAnswerFor(displayIndex: Long) {
-        val question =
-            (_state.value.phase as? CardPhase.Question)?.takeIf { it.cardDisplayIndex == displayIndex }
-                ?: return
-        val showAudioPlayButtons = !CollectionPreferences.getHidePlayAudioButtons()
-        val typedAnswer = _state.value.typedAnswer
-
-        val (processedAnswerHtml, paddedLabels) =
-            withCol {
-                val labels = sched.describeNextStates(question.queue.states)
-                typeAnswer.input = typedAnswer
-                val renderOutput = question.card.renderOutput(this)
-                val answerHtml = typeAnswer.filterAnswer(renderOutput.answerText)
-                val html = processHtml(answerHtml, renderOutput, this, showAudioPlayButtons)
-                html to (labels + List(4) { "" }).take(4)
-            }
-
-        _state.update {
-            it.copy(
-                phase = CardPhase.Answer(question.cardDisplayIndex, question.queue),
-                answerHtml = processedAnswerHtml,
-                nextTimes = paddedLabels,
-            )
-        }
-        signalSideShown(CardSide.ANSWER, autoplaysMedia = true, token = displayIndex)
-        cardMediaPlayer.enqueueAutoplay(CardSide.ANSWER, token = displayIndex)
-    }
-
-    private fun rateCard(rating: CardAnswer.Rating) {
-        val displayIndex = (_state.value.phase as? CardPhase.Answer)?.cardDisplayIndex ?: return
-        enqueue { rateCardFor(rating, displayIndex) }
-    }
-
-    private suspend fun rateCardFor(
-        rating: CardAnswer.Rating,
-        displayIndex: Long,
-    ) {
-        val answer =
-            (_state.value.phase as? CardPhase.Answer)?.takeIf { it.cardDisplayIndex == displayIndex }
-                ?: return
-        var wasLeech = false
-        try {
-            withCol {
-                sched.answerCard(answer.queue, rating).also {
-                    wasLeech = sched.stateIsLeech(answer.queue.states.again)
+            val (processedAnswerHtml, paddedLabels) =
+                withCol {
+                    val labels = sched.describeNextStates(question.queue.states)
+                    typeAnswer.input = typedAnswer
+                    val renderOutput = question.card.renderOutput(this)
+                    val answerHtml = typeAnswer.filterAnswer(renderOutput.answerText)
+                    val html = processHtml(answerHtml, renderOutput, this, showAudioPlayButtons)
+                    html to (labels + List(4) { "" }).take(4)
                 }
+
+            _state.update {
+                it.copy(
+                    phase = CardPhase.Answer(question.cardDisplayIndex, question.queue),
+                    answerHtml = processedAnswerHtml,
+                    nextTimes = paddedLabels,
+                )
             }
-        } catch (e: BackendException) {
-            if (!e.isStaleQueueAnswer()) throw e
-            // #143: the queue state was read before the app sat in the background. Past the day
-            // cutoff, or once another card falls due, the backend refuses the answer. Uncaught,
-            // this crashed the app, which then reopened on the deck list.
-            Timber.w(e, "Answer refused for a stale queue; reloading")
+            signalSideShown(CardSide.ANSWER, autoplaysMedia = true, token = question.cardDisplayIndex)
+            cardMediaPlayer.enqueueAutoplay(CardSide.ANSWER, token = question.cardDisplayIndex)
+        }
+
+    private fun rateCard(rating: CardAnswer.Rating) =
+        enqueueForPhase<CardPhase.Answer> { answer ->
+            var wasLeech = false
+            try {
+                withCol {
+                    sched.answerCard(answer.queue, rating).also {
+                        wasLeech = sched.stateIsLeech(answer.queue.states.again)
+                    }
+                }
+            } catch (e: BackendException) {
+                if (!e.isStaleQueueAnswer()) throw e
+                // #143: the queue state was read before the app sat in the background. Past the day
+                // cutoff, or once another card falls due, the backend refuses the answer. Uncaught,
+                // this crashed the app, which then reopened on the deck list.
+                Timber.w(e, "Answer refused for a stale queue; reloading")
+                loadCard(forceNewPresentation = true)
+                return@enqueueForPhase
+            }
+
+            if (rating == CardAnswer.Rating.AGAIN && wasLeech) {
+                val leechMessage: String =
+                    if (answer.card.queue.buriedOrSuspended()) {
+                        getApplication<Application>().resources.getString(R.string.leech_suspend_notification)
+                    } else {
+                        getApplication<Application>().resources.getString(R.string.leech_notification)
+                    }
+                _effect.tryEmit(ReviewerEffect.ShowSnackbar(leechMessage))
+            }
+
+            _state.update { it.copy(answerFeedback = AnswerFeedback(rating)) }
             loadCard(forceNewPresentation = true)
-            return
         }
-
-        if (rating == CardAnswer.Rating.AGAIN && wasLeech) {
-            val leechMessage: String =
-                if (answer.card.queue.buriedOrSuspended()) {
-                    getApplication<Application>().resources.getString(R.string.leech_suspend_notification)
-                } else {
-                    getApplication<Application>().resources.getString(R.string.leech_notification)
-                }
-            _effect.tryEmit(ReviewerEffect.ShowSnackbar(leechMessage))
-        }
-
-        _state.update { it.copy(answerFeedback = AnswerFeedback(rating)) }
-        loadCard(forceNewPresentation = true)
-    }
 
     private fun onAnswerFeedbackShown() {
         _state.update { it.copy(answerFeedback = null) }
     }
 
-    private fun unanswerCard() {
-        val displayIndex = (_state.value.phase as? CardPhase.Answer)?.cardDisplayIndex ?: return
-        enqueue {
-            val answer =
-                (_state.value.phase as? CardPhase.Answer)?.takeIf { it.cardDisplayIndex == displayIndex }
-                    ?: return@enqueue
+    private fun unanswerCard() =
+        enqueueForPhase<CardPhase.Answer> { answer ->
             _state.update {
                 it.copy(
                     phase = CardPhase.Question(answer.cardDisplayIndex, answer.queue),
@@ -1009,9 +1005,8 @@ class ReviewerViewModel(
                     chosenAnswer = "",
                 )
             }
-            signalSideShown(CardSide.QUESTION, autoplaysMedia = false, token = displayIndex)
+            signalSideShown(CardSide.QUESTION, autoplaysMedia = false, token = answer.cardDisplayIndex)
         }
-    }
 
     private fun toggleMark() {
         val card = currentCard ?: return
@@ -1047,27 +1042,17 @@ class ReviewerViewModel(
         }
     }
 
-    private fun buryCard() {
-        val displayIndex = (_state.value.phase as? CardPhase.Active)?.cardDisplayIndex ?: return
-        enqueue {
-            val active =
-                (_state.value.phase as? CardPhase.Active)?.takeIf { it.cardDisplayIndex == displayIndex }
-                    ?: return@enqueue
+    private fun buryCard() =
+        enqueueForPhase<CardPhase.Active> { active ->
             withCol { sched.buryCards(listOf(active.card.id)) }
             loadCard(forceNewPresentation = true)
         }
-    }
 
-    private fun suspendCard() {
-        val displayIndex = (_state.value.phase as? CardPhase.Active)?.cardDisplayIndex ?: return
-        enqueue {
-            val active =
-                (_state.value.phase as? CardPhase.Active)?.takeIf { it.cardDisplayIndex == displayIndex }
-                    ?: return@enqueue
+    private fun suspendCard() =
+        enqueueForPhase<CardPhase.Active> { active ->
             withCol { sched.suspendCards(listOf(active.card.id)) }
             loadCard(forceNewPresentation = true)
         }
-    }
 
     private fun processHtml(
         html: String,

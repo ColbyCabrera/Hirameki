@@ -399,8 +399,10 @@ class CardMediaPlayer : Closeable {
                 }
             }
         } finally {
-            // call the completion listener, even if a CancellationException was thrown
-            onMediaGroupCompleted?.invoke(cardSide, token)
+            // Notify completion only when this playback was not superseded or disabled (e.g. Replay / mute)
+            if (playbackEpoch.get() == epoch && isEnabled) {
+                onMediaGroupCompleted?.invoke(cardSide, token)
+            }
         }
     }
 
