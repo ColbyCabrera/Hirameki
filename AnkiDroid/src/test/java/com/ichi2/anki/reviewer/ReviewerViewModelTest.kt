@@ -550,25 +550,21 @@ class ReviewerViewModelTest : RobolectricTest() {
         }
 
     @Test
-    fun `same-card startup refresh preserves in-flight question autoplay and auto-advance wait`() =
+    fun `reloading the same card after returning from the editor re-arms auto-advance`() =
         runTest {
-            addBasicNote("Front [sound:front.mp3]", "Back")
-            val testDispatcher = StandardTestDispatcher(testScheduler)
-            val viewModel = ReviewerViewModel(ApplicationProvider.getApplicationContext(), testDispatcher)
-            settle()
-
-            val inFlightQuestionAudio = launch(testDispatcher) { delay(5_000) }
-            viewModel.cardMediaPlayer.playAvTagsJob = inFlightQuestionAudio
+            addBasicNote("Front", "Back")
+            val viewModel = loadedViewModel()
 
             viewModel.autoAdvanceSignals.test {
-                val refreshJob = launch { viewModel.loadCardSuspend() }
-                testScheduler.runCurrent()
-                refreshJob.join()
+                viewModel.onEvent(ReviewerEvent.ReloadCard)
+                settle()
 
-                assertThat("startup refresh did not cancel question audio", inFlightQuestionAudio.isCancelled, equalTo(false))
+                assertThat(
+                    awaitItem(),
+                    equalTo(AutoAdvanceSignal.SideShown(CardSide.QUESTION, waitsForMedia = false, token = 1L)),
+                )
                 expectNoEvents()
             }
-            inFlightQuestionAudio.cancel()
         }
 
     /**

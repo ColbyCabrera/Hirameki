@@ -864,23 +864,11 @@ class ReviewerViewModel(
         if (isSameCardReload) {
             card.timerStarted = previousActive.card.timerStarted
         }
-        // Keep in-flight question audio and auto-advance wait intact when a same-card refresh
-        // (e.g. Reviewer.onCollectionLoaded right after init) finds unchanged Question media.
-        val preservePlayback =
-            isSameCardReload &&
-                previousActive is CardPhase.Question &&
-                cardMediaPlayer.hasSameMedia(
-                    prepared.questionAvTags,
-                    prepared.answerAvTags,
-                    prepared.soundConfig,
-                )
 
         clearPendingJavascriptCommands()
         val displayIndex = if (isSameCardReload) previousActive.cardDisplayIndex else ++nextDisplayIndex
         autoAdvanceWaitsForAudio = prepared.waitForAudio
-        if (!preservePlayback) {
-            cardMediaPlayer.setCardMedia(prepared.questionAvTags, prepared.answerAvTags, prepared.soundConfig)
-        }
+        cardMediaPlayer.setCardMedia(prepared.questionAvTags, prepared.answerAvTags, prepared.soundConfig)
 
         _state.update {
             it.copy(
@@ -906,11 +894,9 @@ class ReviewerViewModel(
         }
 
         queue.timeboxReached?.let { _effect.tryEmit(ReviewerEffect.ShowTimeboxReachedDialog(it)) }
-        if (!preservePlayback) {
-            signalSideShown(CardSide.QUESTION, autoplaysMedia = !isSameCardReload, token = displayIndex)
-            if (!isSameCardReload) {
-                cardMediaPlayer.enqueueAutoplay(CardSide.QUESTION, token = displayIndex)
-            }
+        signalSideShown(CardSide.QUESTION, autoplaysMedia = !isSameCardReload, token = displayIndex)
+        if (!isSameCardReload) {
+            cardMediaPlayer.enqueueAutoplay(CardSide.QUESTION, token = displayIndex)
         }
     }
 
