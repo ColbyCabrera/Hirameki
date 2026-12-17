@@ -60,14 +60,12 @@ import com.ichi2.anki.libanki.undoLabel
 import com.ichi2.anki.noteeditor.NoteEditorLauncher
 import com.ichi2.anki.observability.undoableOp
 import com.ichi2.anki.pages.CardInfoDestination
-import com.ichi2.anki.pages.CongratsPage
 import com.ichi2.anki.pages.DeckOptions
 import com.ichi2.anki.pages.PostRequestUri
 import com.ichi2.anki.preferences.sharedPrefs
 import com.ichi2.anki.reviewer.ActionButtons
 import com.ichi2.anki.reviewer.AutoAdvanceSignalHandler
 import com.ichi2.anki.reviewer.AutomaticAnswerAction
-import com.ichi2.anki.reviewer.CardPhase
 import com.ichi2.anki.reviewer.CardSide
 import com.ichi2.anki.reviewer.CommandRoute
 import com.ichi2.anki.reviewer.FullScreenMode.Companion.isFullScreenReview
@@ -107,7 +105,6 @@ import com.ichi2.utils.title
 import com.ichi2.widget.WidgetStatus.updateInBackground
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -352,11 +349,11 @@ open class Reviewer :
         }
     }
 
-    private fun selectDeckFromExtra(): Boolean {
+    private fun selectDeckFromExtra() {
         val extras = intent.extras
         if (extras == null || !extras.containsKey(EXTRA_DECK_ID)) {
             // deckId is not set, load default
-            return false
+            return
         }
         val did = extras.getLong(EXTRA_DECK_ID, Long.MIN_VALUE)
         Timber.d("selectDeckFromExtra() with deckId = %d", did)
@@ -364,25 +361,23 @@ open class Reviewer :
         // deckId does not exist, load default
         if (getColUnsafe.decks.getLegacy(did) == null) {
             Timber.w("selectDeckFromExtra() deckId '%d' doesn't exist", did)
-            return false
+            return
         }
         // Select the deck
-        val changed = getColUnsafe.decks.selected() != did
         getColUnsafe.decks.select(did)
-        return changed
     }
 
     public override fun fitsSystemWindows(): Boolean = !fullscreenMode.isFullScreenReview()
 
     override fun onCollectionLoaded(col: Collection) {
         super.onCollectionLoaded(col)
-        val deckChanged =
-            if (Intent.ACTION_VIEW == intent.action) {
-                Timber.d("onCreate() :: received Intent with action = %s", intent.action)
-                selectDeckFromExtra()
-            } else {
-                false
-            }
+        if (Intent.ACTION_VIEW == intent.action) {
+            Timber.d("onCreate() :: received Intent with action = %s", intent.action)
+            selectDeckFromExtra()
+        }
+        // Load the first card and start reviewing. Uses the answer card
+        // task to load a card, but since we send null
+        // as the card to answer, no card will be answered.
         lifecycleScope.launch {
             val isMicToolbarEnabled =
                 withContext(ioDispatcher) { MetaDB.getMicToolbarState(this@Reviewer, parentDid) }
@@ -391,24 +386,7 @@ open class Reviewer :
             }
             viewModel.onEvent(ReviewerEvent.OnVoicePlaybackStateChanged(voicePlaybackViewModel.isVisible.value))
 
-            if (deckChanged) {
-                updateCardAndRedraw()
-            } else {
-                // ReviewerViewModel.init already ran LoadInitialCard; wait for it instead of
-                // triggering a duplicate load that would stop startup audio or clear video.play().
-                viewModel.state.first { it.phase !is CardPhase.Loading }
-                if (currentCard == null) {
-                    closeReviewer(RESULT_NO_MORE_CARDS)
-                    if (intent.getBooleanExtra(EXTRA_STARTED_WITH_SHORTCUT, false)) {
-                        CongratsPage.display(this@Reviewer)
-                    }
-                } else {
-                    hideProgressBar()
-                    unblockControls()
-                    refreshActionBar()
-                    focusDefaultLayout()
-                }
-            }
+            updateCardAndRedraw()
         }
         disableDrawerSwipeOnConflicts()
 
