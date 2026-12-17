@@ -932,12 +932,17 @@ class ReviewerViewModel(
 
     private fun rateCard(rating: CardAnswer.Rating) {
         val queue = queueState ?: return
+        val displayIndex = _state.value.cardDisplayIndex
 
         // Queued, not dropped: showing the answer can still be stopping the question's audio
         // after the answer buttons appear (#284).
         enqueueCardAction {
-            // The card the user rated is no longer on screen, e.g. a double-tap already graded it
-            if (queueState !== queue) return@enqueueCardAction
+            // The card the user rated is no longer on screen, e.g. a double-tap already graded it.
+            // Both checks are needed: loadCardSuspend sets queueState before incrementing
+            // cardDisplayIndex, while reloadCardSuspend replaces queueState without incrementing it.
+            if (queueState !== queue || _state.value.cardDisplayIndex != displayIndex) {
+                return@enqueueCardAction
+            }
             var wasLeech = false
             try {
                 withCol {

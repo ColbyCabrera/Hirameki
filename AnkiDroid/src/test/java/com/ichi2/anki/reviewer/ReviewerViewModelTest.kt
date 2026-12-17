@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.withContext
 import net.ankiweb.rsdroid.BackendException
@@ -376,6 +377,40 @@ class ReviewerViewModelTest : RobolectricTest() {
 
             assertThat("the next card was not graded", col.getCard(next).reps, equalTo(0))
             assertThat("the next card is shown", viewModel.state.value.cardDisplayIndex, equalTo(2L))
+        }
+
+    @Test
+    fun `a second tap while the next card is mid-load does not grade it unseen`() =
+        runTest {
+            addBasicNote("Front 1", "Back 1")
+            val next = addBasicNote("Front 2", "Back 2").firstCard().id
+            addBasicNote("Front 3", "Back 3")
+            val viewModel = loadedViewModel()
+            viewModel.onEvent(ReviewerEvent.ShowAnswer)
+            settle()
+
+            // Fire a second rating at the exact moment loadCardSuspend has advanced queueState
+            // to the next card, before _state hides the previous card's answer buttons.
+            var firedMidLoad = false
+            val collector =
+                launch(UnconfinedTestDispatcher(testScheduler)) {
+                    viewModel.queueStateFlow.collect { queue ->
+                        if (!firedMidLoad && queue?.topCard?.id == next) {
+                            firedMidLoad = true
+                            assertThat("previous answer is still visible", viewModel.state.value.isAnswerShown, equalTo(true))
+                            assertThat("display index has not advanced yet", viewModel.state.value.cardDisplayIndex, equalTo(1L))
+                            viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD))
+                        }
+                    }
+                }
+
+            viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD))
+            settle()
+            collector.cancel()
+
+            assertThat("the mid-load tap was triggered", firedMidLoad, equalTo(true))
+            assertThat("the next card was not graded unseen", col.getCard(next).reps, equalTo(0))
+            assertThat("the next card is still shown", viewModel.state.value.cardDisplayIndex, equalTo(2L))
         }
 
     /**
