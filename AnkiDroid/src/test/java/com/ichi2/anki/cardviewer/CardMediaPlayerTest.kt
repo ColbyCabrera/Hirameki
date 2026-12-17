@@ -294,6 +294,50 @@ class CardMediaPlayerTest : JvmTest() {
         }
 
     @Test
+    fun `cancelled playback from replay or disable does not fire premature completion`() =
+        runTest {
+            val testDispatcher = StandardTestDispatcher(testScheduler)
+            val completions = mutableListOf<Pair<CardSide, Long>>()
+            val gate = CompletableDeferred<Unit>()
+            coEvery { tagPlayer.play(SoundOrVideoTag("q.mp3"), any()) } coAnswers { gate.await() }
+
+            val cardMediaPlayer =
+                CardMediaPlayer(
+                    soundTagPlayer = tagPlayer,
+                    ttsPlayer = CompletableDeferred(ttsPlayer),
+                    mediaErrorListener = mockk(),
+                    dispatcher = testDispatcher,
+                ).apply {
+                    setOnMediaGroupCompletedWithTokenListener { side, token -> completions.add(side to token) }
+                    setCardMedia(
+                        questionAvTags = listOf(SoundOrVideoTag("q.mp3")),
+                        answerAvTags = emptyList(),
+                        config = CardSoundConfig(autoplay = true, replayQuestion = false, deckId = 1L),
+                    )
+                }
+
+            cardMediaPlayer.enqueueAutoplay(CardSide.QUESTION, token = 1L)
+            testScheduler.runCurrent()
+
+            // Disabling cancels the active playback and must not report MediaFinished
+            cardMediaPlayer.setEnabled(false)
+            testScheduler.advanceUntilIdle()
+            assertThat("disabled playback emitted no completion", completions.isEmpty(), equalTo(true))
+
+            // Re-enable, start autoplay, then supersede with Replay: only Replay's completion fires
+            cardMediaPlayer.setEnabled(true)
+            cardMediaPlayer.enqueueAutoplay(CardSide.QUESTION, token = 1L)
+            testScheduler.runCurrent()
+            cardMediaPlayer.enqueueReplayAll(SingleCardSide.FRONT, token = 1L)
+            testScheduler.runCurrent()
+            assertThat("superseded autoplay emitted no premature completion", completions.isEmpty(), equalTo(true))
+
+            gate.complete(Unit)
+            testScheduler.advanceUntilIdle()
+            assertThat("replay fired a single completion once finished", completions, equalTo(listOf(CardSide.QUESTION to 1L)))
+        }
+
+    @Test
     fun `SoundTagPlayer stop does not block caller while media thread is busy`() {
         val player = SoundTagPlayer(soundUriBase = "file:///", videoPlayer = mockk(relaxed = true))
         val busyStarted = CountDownLatch(1)
