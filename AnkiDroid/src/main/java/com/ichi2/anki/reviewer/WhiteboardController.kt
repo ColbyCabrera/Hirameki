@@ -7,10 +7,12 @@ package com.ichi2.anki.reviewer
 
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.snackbar.Snackbar
+import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.MetaDB
 import com.ichi2.anki.R
 import com.ichi2.anki.Reviewer
 import com.ichi2.anki.ioDispatcher
+import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.snackbar.showSnackbar
 import com.ichi2.anki.ui.windows.reviewer.whiteboard.WhiteboardViewModel
 import kotlinx.coroutines.launch
@@ -26,35 +28,33 @@ class WhiteboardController(
         private set
     var isVisible: Boolean = false
         private set
+    private var currentDeckId: DeckId? = null
+    private var userToggled: Boolean = false
 
-    fun initialize() {
+    fun loadForDeck(deckId: DeckId) {
+        currentDeckId = deckId
         activity.lifecycleScope.launch {
-            isEnabled =
+            val savedEnabled =
                 withContext(ioDispatcher) {
-                    MetaDB.getWhiteboardState(activity, activity.parentDid)
+                    MetaDB.getWhiteboardState(activity, deckId)
                 }
+            if (userToggled) return@launch
+            isEnabled = savedEnabled
             reviewerViewModel.onEvent(ReviewerEvent.OnWhiteboardStateChanged(isEnabled))
 
             if (isEnabled) {
-                isVisible =
+                val savedVisible =
                     withContext(ioDispatcher) {
-                        MetaDB.getWhiteboardVisibility(activity, activity.parentDid)
+                        MetaDB.getWhiteboardVisibility(activity, deckId)
                     }
-                // Apply side effects without redundant DB writes (we just read these values)
-                if (isVisible) {
-                    activity.disableDrawerSwipe()
-                } else {
-                    if (!activity.hasDrawerSwipeConflicts()) {
-                        activity.enableDrawerSwipe()
-                    }
-                }
-                activity.refreshActionBar()
-                // Stylus mode is managed in WhiteboardViewModel
+                if (userToggled) return@launch
+                isVisible = savedVisible
             }
         }
     }
 
     fun toggle() {
+        userToggled = true
         isEnabled = !isEnabled
         reviewerViewModel.onEvent(ReviewerEvent.OnWhiteboardStateChanged(isEnabled))
         Timber.i("Reviewer:: Whiteboard enabled state set to %b", isEnabled)
@@ -62,7 +62,6 @@ class WhiteboardController(
         // on the enabled status
         setEnabledState(isEnabled)
         setVisibility(isEnabled)
-        activity.refreshActionBar()
     }
 
     fun clear() {
@@ -88,32 +87,24 @@ class WhiteboardController(
                     Snackbar.LENGTH_SHORT,
                 )
             }
-            activity.refreshActionBar()
         }
     }
 
     private fun setEnabledState(state: Boolean) {
         isEnabled = state
         activity.lifecycleScope.launch(ioDispatcher) {
-            MetaDB.storeWhiteboardState(activity, activity.parentDid, state)
+            val deckId = currentDeckId ?: withCol { decks.selected() }
+            MetaDB.storeWhiteboardState(activity, deckId, state)
         }
     }
 
     fun setVisibility(state: Boolean) {
+        userToggled = true
         isVisible = state
         activity.lifecycleScope.launch(ioDispatcher) {
-            MetaDB.storeWhiteboardVisibility(activity, activity.parentDid, state)
+            val deckId = currentDeckId ?: withCol { decks.selected() }
+            MetaDB.storeWhiteboardVisibility(activity, deckId, state)
         }
-        // Whiteboard visibility is now managed by Compose UI
-        // The drawer swipe is still controlled here for backwards compatibility
-        if (state) {
-            activity.disableDrawerSwipe()
-        } else {
-            if (!activity.hasDrawerSwipeConflicts()) {
-                activity.enableDrawerSwipe()
-            }
-        }
-        activity.refreshActionBar() // Refresh to update icons (e.g. hide whiteboard icon)
     }
 
     fun saveToFile() {
@@ -154,10 +145,6 @@ class WhiteboardController(
                 )
             }
         }
-    }
-
-    fun updateForNewCard() {
-        viewModel.reset()
     }
 
     fun changePenColor() {

@@ -16,17 +16,24 @@ import androidx.core.content.edit
 import androidx.core.os.BundleCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import anki.collection.OpChanges
 import com.ichi2.anim.ActivityTransitionAnimation
 import com.ichi2.anki.cardviewer.Gesture
 import com.ichi2.anki.cardviewer.GestureProcessor
 import com.ichi2.anki.cardviewer.ViewerCommand
+import com.ichi2.anki.libanki.Consts
+import com.ichi2.anki.libanki.DeckId
+import com.ichi2.anki.libanki.sched.SetDueDateDays
+import com.ichi2.anki.pages.CongratsPage
 import com.ichi2.anki.reviewer.AutomaticAnswer
 import com.ichi2.anki.reviewer.AutomaticAnswerAction
+import com.ichi2.anki.reviewer.AutomaticAnswerAction.Companion.answerAction
 import com.ichi2.anki.reviewer.AutomaticAnswerSettings
 import com.ichi2.anki.reviewer.Axis
 import com.ichi2.anki.reviewer.Binding
 import com.ichi2.anki.reviewer.CardSide
 import com.ichi2.anki.reviewer.ReviewerBinding
+import com.ichi2.anki.reviewer.ReviewerEvent
 import com.ichi2.anki.reviewer.compose.CardTouchGesture
 import com.ichi2.anki.utils.ext.addBinding
 import junit.framework.TestCase.assertEquals
@@ -40,6 +47,7 @@ import org.robolectric.shadows.ShadowMediaPlayer
 import java.time.Duration
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -293,7 +301,6 @@ class ReviewerTest : RobolectricTest() {
                     .resume()
                     .visible()
             val reviewer = controller.get()
-            reviewer.onCollectionLoaded(col)
             waitForCard(reviewer)
 
             val editor = EditText(reviewer)
@@ -378,7 +385,6 @@ class ReviewerTest : RobolectricTest() {
                     .resume()
                     .visible()
             val reviewer = controller.get()
-            reviewer.onCollectionLoaded(col)
             waitForCard(reviewer)
             reviewer.useAutoAdvance(secondsToShowQuestionFor = 3.0, secondsToShowAnswerFor = 7.0)
             reviewer.executeCommand(ViewerCommand.TOGGLE_AUTO_ADVANCE)
@@ -388,12 +394,191 @@ class ReviewerTest : RobolectricTest() {
             assertFalse(reviewer.automaticAnswer.timeoutHandler.hasMessages(0), "countdown cancelled on pause")
 
             controller.resume()
-            reviewer.viewModel.onEvent(com.ichi2.anki.reviewer.ReviewerEvent.ReloadCard)
+            reviewer.viewModel.onEvent(ReviewerEvent.ReloadCard)
             advanceRobolectricLooper()
 
             assertTrue(reviewer.automaticAnswer.timeoutHandler.hasMessages(0), "countdown re-armed on reload")
             advanceSeconds(3)
             assertTrue(reviewer.viewModel.state.value.isAnswerShown, "answer shown after re-armed countdown")
+        }
+
+    @Test
+    fun `auto advance loads real deck options on startup`() =
+        runTest {
+            val firstCard = addBasicNote("One", "Back").firstCard()
+            addBasicNote("Two", "Back")
+            setDeckAutoAdvance(
+                deckId = col.decks.selected(),
+                secondsToShowQuestion = 3.0,
+                secondsToShowAnswer = 5.0,
+                action = AutomaticAnswerAction.ANSWER_GOOD,
+            )
+
+            val reviewer = startReviewer(this@ReviewerTest)
+            waitForCard(reviewer)
+            reviewer.executeCommand(ViewerCommand.TOGGLE_AUTO_ADVANCE)
+
+            advanceSeconds(3)
+            assertTrue(reviewer.viewModel.state.value.isAnswerShown, "flipped using deck's 3s question timer")
+
+            advanceSeconds(5)
+            assertEquals("answered Good using deck's 5s answer timer and action", 1, col.getCard(firstCard.id).reps)
+            assertFalse(reviewer.viewModel.state.value.isAnswerShown, "advanced to next card")
+        }
+
+    @Test
+    fun `auto advance preserves deck options across activity recreation`() =
+        runTest {
+            addBasicNote("One", "Back")
+            setDeckAutoAdvance(
+                deckId = col.decks.selected(),
+                secondsToShowQuestion = 3.0,
+                secondsToShowAnswer = 5.0,
+                action = AutomaticAnswerAction.ANSWER_GOOD,
+            )
+            val controller =
+                Robolectric
+                    .buildActivity(Reviewer::class.java, Intent())
+                    .create()
+                    .start()
+                    .resume()
+                    .visible()
+            waitForCard(controller.get())
+
+            controller.recreate()
+            val recreated = controller.get()
+            waitForCard(recreated)
+            recreated.executeCommand(ViewerCommand.TOGGLE_AUTO_ADVANCE)
+
+            advanceSeconds(3)
+            assertTrue(recreated.viewModel.state.value.isAnswerShown, "recreated activity still uses deck's 3s timer")
+        }
+
+    @Test
+    fun `returning from deck options while paused updates settings and re-arms auto advance on resume`() =
+        runTest {
+            addBasicNote("One", "Back")
+            setDeckAutoAdvance(
+                deckId = col.decks.selected(),
+                secondsToShowQuestion = 10.0,
+                secondsToShowAnswer = 10.0,
+                action = AutomaticAnswerAction.BURY_CARD,
+            )
+            val controller =
+                Robolectric
+                    .buildActivity(Reviewer::class.java, Intent())
+                    .create()
+                    .start()
+                    .resume()
+                    .visible()
+            val reviewer = controller.get()
+            waitForCard(reviewer)
+            reviewer.executeCommand(ViewerCommand.TOGGLE_AUTO_ADVANCE)
+
+            // DeckOptions opens (pauses Reviewer), user shortens timer to 2s, launcher fires performReload() before onResume()
+            controller.pause()
+            setDeckAutoAdvance(
+                deckId = col.decks.selected(),
+                secondsToShowQuestion = 2.0,
+                secondsToShowAnswer = 10.0,
+                action = AutomaticAnswerAction.BURY_CARD,
+            )
+            reviewer.performReload()
+            advanceRobolectricLooper()
+            assertFalse(reviewer.automaticAnswer.timeoutHandler.hasMessages(0), "timer waits until resumed")
+
+            controller.resume()
+            advanceRobolectricLooper()
+            assertTrue(reviewer.automaticAnswer.timeoutHandler.hasMessages(0), "timer re-armed after resume")
+
+            advanceSeconds(2)
+            assertTrue(reviewer.viewModel.state.value.isAnswerShown, "flipped using updated 2s timer")
+        }
+
+    @Test
+    fun `restores persisted voice playback toolbar state on startup`() =
+        runTest {
+            MetaDB.resetDB(targetContext)
+            addBasicNote("Front", "Back")
+            MetaDB.storeMicToolbarState(targetContext, Consts.DEFAULT_DECK_ID, true)
+
+            val reviewer = startReviewer(this@ReviewerTest)
+            waitForCard(reviewer)
+
+            assertTrue(reviewer.voicePlaybackViewModel.isVisible.value, "voice playback toolbar restored from MetaDB")
+        }
+
+    @Test
+    fun `ACTION_VIEW with EXTRA_DECK_ID selects requested deck on startup`() =
+        runTest {
+            addBasicNote("Default Front", "Back")
+            val otherDeckId = addDeck("TargetDeck")
+            val targetCardId =
+                addBasicNote("Target Front", "Back")
+                    .firstCard()
+                    .apply { did = otherDeckId }
+                    .also { col.updateCard(it) }
+                    .id
+
+            val intent =
+                Intent(Intent.ACTION_VIEW).apply {
+                    putExtra(Reviewer.EXTRA_DECK_ID, otherDeckId)
+                }
+            val reviewer = startActivityNormallyOpenCollectionWithIntent(this@ReviewerTest, Reviewer::class.java, intent)
+            waitForCard(reviewer)
+
+            assertEquals("selected requested deck", otherDeckId, col.decks.selected())
+            assertEquals("loaded card from requested deck", targetCardId, reviewer.currentCard?.id)
+        }
+
+    @Test
+    fun `EXTRA_STARTED_WITH_SHORTCUT opens CongratsPage once when no cards are due`() =
+        runTest {
+            getPreferences().edit { putBoolean("new_congrats_screen", true) }
+            val intent =
+                Intent(Intent.ACTION_VIEW).apply {
+                    putExtra(NavigationDrawerActivity.EXTRA_STARTED_WITH_SHORTCUT, true)
+                }
+            val reviewer = startActivityNormallyOpenCollectionWithIntent(this@ReviewerTest, Reviewer::class.java, intent)
+            advanceRobolectricLooper()
+
+            assertTrue(reviewer.isFinishing, "reviewer finishes when queue is empty")
+            val shadow = Shadows.shadowOf(reviewer)
+            val launched = shadow.nextStartedActivity
+            assertNotNull(launched, "CongratsPage launched for shortcut with no due cards")
+            assertEquals(
+                CongratsPage::class.java.name,
+                launched.getStringExtra(SingleFragmentActivity.FRAGMENT_NAME_EXTRA),
+            )
+            assertNull(shadow.nextStartedActivity, "CongratsPage launched only once")
+        }
+
+    @Test
+    fun `external opExecuted while paused coalesces and reloads card on resume`() =
+        runTest {
+            val card1 = addBasicNote("One", "Back").firstCard().id
+            val card2 = addBasicNote("Two", "Back").firstCard().id
+            val controller =
+                Robolectric
+                    .buildActivity(Reviewer::class.java, Intent())
+                    .create()
+                    .start()
+                    .resume()
+                    .visible()
+            val reviewer = controller.get()
+            waitForCard(reviewer)
+            assertEquals(card1, reviewer.currentCard?.id)
+
+            controller.pause()
+            col.sched.setDueDate(listOf(card1), SetDueDateDays("5"))
+            reviewer.opExecuted(OpChanges.getDefaultInstance(), handler = null)
+            reviewer.opExecuted(OpChanges.getDefaultInstance(), handler = null)
+            advanceRobolectricLooper()
+            assertEquals("reload deferred while paused", card1, reviewer.currentCard?.id)
+
+            controller.resume()
+            advanceRobolectricLooper()
+            assertEquals("reloaded leading card on resume", card2, reviewer.currentCard?.id)
         }
 
     @Test
@@ -459,6 +644,21 @@ class ReviewerTest : RobolectricTest() {
         lifecycle.addObserver(automaticAnswer)
     }
 
+    private fun setDeckAutoAdvance(
+        deckId: DeckId,
+        secondsToShowQuestion: Double,
+        secondsToShowAnswer: Double,
+        action: AutomaticAnswerAction,
+    ) {
+        val conf =
+            col.decks.configDictForDeckId(deckId).apply {
+                this.secondsToShowQuestion = secondsToShowQuestion
+                this.secondsToShowAnswer = secondsToShowAnswer
+                this.answerAction = action
+            }
+        col.decks.save(conf)
+    }
+
     private fun advanceSeconds(seconds: Int) {
         val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
         repeat(seconds) { mainLooper.idleFor(Duration.ofSeconds(1)) }
@@ -481,7 +681,6 @@ class ReviewerTest : RobolectricTest() {
             clazz: Class<T>,
         ): T =
             startActivityNormallyOpenCollectionWithIntent(testClass, clazz, Intent()).apply {
-                this?.onCollectionLoaded(testClass.col)
                 advanceRobolectricLooper()
             }
     }

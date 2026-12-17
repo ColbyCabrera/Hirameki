@@ -6,7 +6,6 @@
 package com.ichi2.anki
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -14,28 +13,19 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Parcelable
 import android.view.KeyEvent
-import android.view.Menu
-import android.view.MenuItem
 import android.view.MotionEvent
-import android.view.SubMenu
-import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.annotation.DrawableRes
-import androidx.annotation.IntDef
 import androidx.annotation.VisibleForTesting
-import androidx.appcompat.view.menu.MenuBuilder
-import androidx.appcompat.widget.ThemeUtils
-import androidx.appcompat.widget.TooltipCompat
 import androidx.compose.ui.platform.ComposeView
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import anki.collection.OpChanges
-import anki.frontend.SetSchedulingStatesRequest
 import anki.scheduler.CardAnswer.Rating
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
@@ -47,23 +37,16 @@ import com.ichi2.anki.cardviewer.Gesture
 import com.ichi2.anki.cardviewer.HardwareInputProcessor
 import com.ichi2.anki.cardviewer.ViewerCommand
 import com.ichi2.anki.common.annotations.NeedsTest
-import com.ichi2.anki.common.time.TimeManager
 import com.ichi2.anki.libanki.Card
 import com.ichi2.anki.libanki.CardId
 import com.ichi2.anki.libanki.Collection
-import com.ichi2.anki.libanki.QueueType
-import com.ichi2.anki.libanki.redoAvailable
-import com.ichi2.anki.libanki.redoLabel
+import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.libanki.sched.CurrentQueueState
-import com.ichi2.anki.libanki.undoAvailable
-import com.ichi2.anki.libanki.undoLabel
 import com.ichi2.anki.noteeditor.NoteEditorLauncher
-import com.ichi2.anki.observability.undoableOp
 import com.ichi2.anki.pages.CardInfoDestination
+import com.ichi2.anki.pages.CongratsPage
 import com.ichi2.anki.pages.DeckOptions
-import com.ichi2.anki.pages.PostRequestUri
 import com.ichi2.anki.preferences.sharedPrefs
-import com.ichi2.anki.reviewer.ActionButtons
 import com.ichi2.anki.reviewer.AutoAdvanceSignalHandler
 import com.ichi2.anki.reviewer.AutomaticAnswerAction
 import com.ichi2.anki.reviewer.CardSide
@@ -79,32 +62,20 @@ import com.ichi2.anki.reviewer.WhiteboardController
 import com.ichi2.anki.reviewer.compose.CardTouchGesture
 import com.ichi2.anki.reviewer.compose.onCardTouchGesture
 import com.ichi2.anki.reviewer.route
-import com.ichi2.anki.reviewer.userActionScript
-import com.ichi2.anki.scheduling.ForgetCardsDialog
-import com.ichi2.anki.servicelayer.NoteService.isMarked
-import com.ichi2.anki.servicelayer.NoteService.toggleMark
 import com.ichi2.anki.snackbar.showSnackbar
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
-import com.ichi2.anki.ui.internationalization.toSentenceCase
 import com.ichi2.anki.ui.windows.reviewer.whiteboard.WhiteboardViewModel
-import com.ichi2.anki.utils.ext.flag
-import com.ichi2.anki.utils.ext.setUserFlagForCards
-import com.ichi2.anki.utils.ext.showDialogFragment
-import com.ichi2.themes.Themes
 import com.ichi2.utils.Permissions.canRecordAudio
-import com.ichi2.utils.ViewGroupUtils.setRenderWorkaround
 import com.ichi2.utils.cancelable
-import com.ichi2.utils.iconAlpha
-import com.ichi2.utils.increaseHorizontalPaddingOfOverflowMenuIcons
 import com.ichi2.utils.message
 import com.ichi2.utils.negativeButton
 import com.ichi2.utils.positiveButton
 import com.ichi2.utils.show
-import com.ichi2.utils.tintOverflowMenuIcons
 import com.ichi2.utils.title
 import com.ichi2.widget.WidgetStatus.updateInBackground
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -123,8 +94,6 @@ open class Reviewer :
 
     private val queueState: CurrentQueueState?
         get() = viewModel.currentQueueState
-    private val customSchedulingKey = TimeManager.time.intTimeMS().toString()
-    private var hasDrawerSwipeConflicts = false
 
     // Whiteboard controller
     @VisibleForTesting
@@ -132,26 +101,19 @@ open class Reviewer :
     private val whiteboardViewModel: WhiteboardViewModel by viewModels {
         WhiteboardViewModel.factory(sharedPrefs())
     }
-    private var prefFullscreenReview = false
-
-    private val voicePlaybackViewModel: VoicePlaybackViewModel by viewModels()
-
-    // ETA
-    private var eta = 0
-    private var prefShowETA = false
-
-    // Preferences from the collection
-    private var showRemainingCardCount = false
-    private var stopTimerOnAnswer = false
-    private val actionButtons = ActionButtons()
-    private val hardwareInputProcessor = HardwareInputProcessor(this) { shownCardSide }
-
-    private lateinit var addNoteLauncher: ActivityResultLauncher<Intent>
-
-    private val flagItemIds = mutableSetOf<Int>()
 
     @VisibleForTesting
-    internal val viewModel: ReviewerViewModel by viewModels { ReviewerViewModel.factory() }
+    internal val voicePlaybackViewModel: VoicePlaybackViewModel by viewModels()
+
+    private val hardwareInputProcessor = HardwareInputProcessor(this) { shownCardSide }
+    private lateinit var addNoteLauncher: ActivityResultLauncher<Intent>
+    private var pendingReloadJob: Job? = null
+    private var voicePlaybackUserToggled = false
+
+    @VisibleForTesting
+    internal val viewModel: ReviewerViewModel by viewModels {
+        ReviewerViewModel.factory(initialDeckId = extractDeckIdFromIntent())
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         if (showedActivityFailedScreen(savedInstanceState)) {
@@ -184,8 +146,12 @@ open class Reviewer :
             return
         }
 
+        registerReceiver()
+
         viewModel.jsApi = jsApi
         viewModel.refreshAnswerButtonsAppearance()
+        whiteboardController = WhiteboardController(this, whiteboardViewModel, viewModel)
+
         composeView.setContent {
             AnkiDroidTheme {
                 com.ichi2.anki.reviewer.compose.ReviewerContent(
@@ -197,10 +163,52 @@ open class Reviewer :
             }
         }
 
+        // Apply deck auto-advance settings before collecting SideShown / MediaFinished signals
         lifecycleScope.launch {
-            viewModel.effect.collectLatest { effect ->
+            viewModel.state
+                .map { it.autoAdvanceSettings }
+                .filterNotNull()
+                .distinctUntilChanged()
+                .collect { automaticAnswer.updateSettings(it) }
+        }
+
+        lifecycleScope.launch {
+            viewModel.state
+                .map { it.isFinished }
+                .distinctUntilChanged()
+                .collect { isFinished ->
+                    if (isFinished) {
+                        closeReviewer(RESULT_NO_MORE_CARDS)
+                        if (intent.getBooleanExtra(EXTRA_STARTED_WITH_SHORTCUT, false)) {
+                            CongratsPage.display(this@Reviewer)
+                        }
+                    }
+                }
+        }
+
+        lifecycleScope.launch {
+            viewModel.state
+                .map { it.deckId }
+                .filterNotNull()
+                .distinctUntilChanged()
+                .collect { deckId ->
+                    whiteboardController.loadForDeck(deckId)
+                    val isMicToolbarEnabled =
+                        withContext(ioDispatcher) { MetaDB.getMicToolbarState(this@Reviewer, deckId) }
+                    if (isMicToolbarEnabled && !voicePlaybackUserToggled) {
+                        voicePlaybackViewModel.setVisible(true)
+                    }
+                }
+        }
+
+        val autoAdvanceSignalHandler = AutoAdvanceSignalHandler { automaticAnswer }
+        lifecycleScope.launch {
+            viewModel.autoAdvanceSignals.collect(autoAdvanceSignalHandler::handle)
+        }
+
+        lifecycleScope.launch {
+            viewModel.effect.collect { effect ->
                 when (effect) {
-                    is ReviewerEffect.NavigateToDeckPicker -> closeReviewer(RESULT_NO_MORE_CARDS)
                     is ReviewerEffect.NavigateToEditCard -> {
                         // Handled in Compose
                     }
@@ -215,9 +223,6 @@ open class Reviewer :
                     is ReviewerEffect.ShowMissingUserActionDialog -> {
                         // Handled in Compose
                     }
-                    is ReviewerEffect.ReplayMedia -> {
-                        playMedia(true)
-                    }
                     is ReviewerEffect.ShowTimeboxReachedDialog -> {
                         dealWithTimeBox(effect.timebox)
                     }
@@ -230,29 +235,23 @@ open class Reviewer :
                                 ReviewerConstants.REQUEST_AUDIO_PERMISSION,
                             )
                         } else {
+                            voicePlaybackUserToggled = true
                             val isNowVisible = !voicePlaybackViewModel.isVisible.value
                             voicePlaybackViewModel.setVisible(isNowVisible)
-                            viewModel.onEvent(ReviewerEvent.OnVoicePlaybackStateChanged(isNowVisible))
                             lifecycleScope.launch(ioDispatcher) {
-                                MetaDB.storeMicToolbarState(this@Reviewer, parentDid, isNowVisible)
+                                val deckId = viewModel.state.value.deckId ?: withCol { decks.selected() }
+                                MetaDB.storeMicToolbarState(this@Reviewer, deckId, isNowVisible)
                             }
                         }
                     }
                     is ReviewerEffect.NavigateToDeckOptions -> {
-                        val i =
-                            DeckOptions.getIntent(
-                                this@Reviewer,
-                                getColUnsafe.decks.current().id,
-                            )
-                        deckOptionsLauncher.launch(i)
+                        lifecycleScope.launch {
+                            val deckId = viewModel.state.value.deckId ?: withCol { decks.selected() }
+                            deckOptionsLauncher.launch(DeckOptions.getIntent(this@Reviewer, deckId))
+                        }
                     }
                 }
             }
-        }
-
-        val autoAdvanceSignalHandler = AutoAdvanceSignalHandler { automaticAnswer }
-        lifecycleScope.launch {
-            viewModel.autoAdvanceSignals.collect(autoAdvanceSignalHandler::handle)
         }
 
         // #231: a focused WebView or control would take the D-pad and Space before the key bindings
@@ -262,10 +261,32 @@ open class Reviewer :
                 .distinctUntilChanged()
                 .collect { focusDefaultLayout() }
         }
+    }
 
-        // Initialize whiteboard controller directly (collection is already loaded from DeckPicker)
-        whiteboardController = WhiteboardController(this, whiteboardViewModel, viewModel)
-        whiteboardController.initialize()
+    private fun extractDeckIdFromIntent(): DeckId? {
+        if (Intent.ACTION_VIEW != intent.action) return null
+        val extras = intent.extras ?: return null
+        if (!extras.containsKey(EXTRA_DECK_ID)) return null
+        val did = extras.getLong(EXTRA_DECK_ID, Long.MIN_VALUE)
+        Timber.d("extractDeckIdFromIntent() with deckId = %d", did)
+        return did.takeIf { it != Long.MIN_VALUE }
+    }
+
+    private fun reloadWhenResumed() {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            pendingReloadJob?.cancel()
+            pendingReloadJob = null
+            viewModel.onEvent(ReviewerEvent.ReloadCard)
+            return
+        }
+        if (pendingReloadJob?.isActive == true) return
+        pendingReloadJob =
+            lifecycleScope.launch {
+                lifecycle.withResumed {
+                    pendingReloadJob = null
+                    viewModel.onEvent(ReviewerEvent.ReloadCard)
+                }
+            }
     }
 
     /** #185: a tap, double tap or swipe on the Compose card, mapped through the gesture settings. */
@@ -290,267 +311,14 @@ open class Reviewer :
     override fun onGenericMotionEvent(event: MotionEvent?): Boolean =
         hardwareInputProcessor.onGenericMotionEvent(event) || super.onGenericMotionEvent(event)
 
-    override fun onResume() {
-        super.onResume()
-        // answerField?.focusWithKeyboard() logic handled by Compose
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-    }
-
-    override fun recreateWebView() {
-        super.recreateWebView()
-        setRenderWorkaround(this)
-    }
-
     override fun editTags() {
         viewModel.onEvent(ReviewerEvent.EditTags)
     }
 
-    @NeedsTest("is hidden if marked is on app bar")
-    @NeedsTest("is not hidden if marked is not on app bar")
-    @NeedsTest("is not hidden if marked is on app bar and fullscreen is enabled")
-    override fun shouldDisplayMark(): Boolean {
-        val markValue = super.shouldDisplayMark()
-        if (!markValue) {
-            return false
-        }
-
-        // If we don't know: assume it's not shown
-        val shownAsToolbarButton =
-            actionButtons.findMenuItem(ActionButtons.RES_MARK)?.isActionButton == true
-        return !shownAsToolbarButton || prefFullscreenReview
-    }
-
-    protected open fun onMark(card: Card?) {
-        if (card == null) {
-            return
-        }
-        launchCatchingTask {
-            toggleMark(card.note(getColUnsafe), handler = this@Reviewer)
-            refreshActionBar()
-        }
-    }
-
-    protected open fun onFlag(
-        card: Card?,
-        flag: Flag,
-    ) {
-        if (card == null) {
-            return
-        }
-        launchCatchingTask {
-            card.setUserFlag(flag.code)
-            undoableOp(this@Reviewer) {
-                setUserFlagForCards(listOf(card.id), flag)
-            }
-            refreshActionBar()
-        }
-    }
-
-    private fun selectDeckFromExtra() {
-        val extras = intent.extras
-        if (extras == null || !extras.containsKey(EXTRA_DECK_ID)) {
-            // deckId is not set, load default
-            return
-        }
-        val did = extras.getLong(EXTRA_DECK_ID, Long.MIN_VALUE)
-        Timber.d("selectDeckFromExtra() with deckId = %d", did)
-
-        // deckId does not exist, load default
-        if (getColUnsafe.decks.getLegacy(did) == null) {
-            Timber.w("selectDeckFromExtra() deckId '%d' doesn't exist", did)
-            return
-        }
-        // Select the deck
-        getColUnsafe.decks.select(did)
-    }
-
     public override fun fitsSystemWindows(): Boolean = !fullscreenMode.isFullScreenReview()
-
-    override fun onCollectionLoaded(col: Collection) {
-        super.onCollectionLoaded(col)
-        if (Intent.ACTION_VIEW == intent.action) {
-            Timber.d("onCreate() :: received Intent with action = %s", intent.action)
-            selectDeckFromExtra()
-        }
-        // Load the first card and start reviewing. Uses the answer card
-        // task to load a card, but since we send null
-        // as the card to answer, no card will be answered.
-        lifecycleScope.launch {
-            val isMicToolbarEnabled =
-                withContext(ioDispatcher) { MetaDB.getMicToolbarState(this@Reviewer, parentDid) }
-            if (isMicToolbarEnabled) {
-                voicePlaybackViewModel.setVisible(true)
-            }
-            viewModel.onEvent(ReviewerEvent.OnVoicePlaybackStateChanged(voicePlaybackViewModel.isVisible.value))
-
-            updateCardAndRedraw()
-        }
-        disableDrawerSwipeOnConflicts()
-
-        setRenderWorkaround(this)
-    }
 
     fun redo() {
         launchCatchingTask { redoAndShowSnackbar(ReviewerConstants.ACTION_SNACKBAR_DURATION_MS) }
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        if (drawerToggle.onOptionsItemSelected(item)) {
-            return true
-        }
-
-        Flag.entries.find { it.id == item.itemId }?.let { flag ->
-            Timber.i("Reviewer:: onOptionItemSelected Flag - ${flag.name} clicked")
-            onFlag(currentCard, flag)
-            return true
-        }
-
-        when (item.itemId) {
-            android.R.id.home -> {
-                Timber.i("Reviewer:: Home button pressed")
-                closeReviewer(RESULT_OK)
-            }
-
-            R.id.action_undo -> {
-                Timber.i("Reviewer:: Undo button pressed")
-                if (::whiteboardController.isInitialized && whiteboardController.isVisible && whiteboardController.canUndo()) {
-                    whiteboardController.undo()
-                } else {
-                    undo()
-                }
-            }
-
-            R.id.action_redo -> {
-                Timber.i("Reviewer:: Redo button pressed")
-                redo()
-            }
-
-            R.id.action_reset_card_progress -> {
-                Timber.i("Reviewer:: Reset progress button pressed")
-                showResetCardDialog()
-            }
-
-            R.id.action_mark_card -> {
-                Timber.i("Reviewer:: Mark button pressed")
-                onMark(currentCard)
-            }
-
-            R.id.action_replay -> {
-                Timber.i("Reviewer:: Replay media button pressed (from menu)")
-                playMedia(doMediaReplay = true)
-            }
-
-            R.id.action_toggle_mic_tool_bar -> {
-                Timber.i("Reviewer:: Voice playback toggle requested")
-                viewModel.onEvent(ReviewerEvent.ToggleVoicePlayback)
-            }
-
-            R.id.action_tag -> {
-                Timber.i("Reviewer:: Tag button pressed")
-                viewModel.onEvent(ReviewerEvent.EditTags)
-            }
-
-            R.id.action_edit -> {
-                Timber.i("Reviewer:: Edit note button pressed")
-                editCard()
-            }
-
-            R.id.action_bury_card -> buryCard()
-            R.id.action_bury_note -> buryNote()
-            R.id.action_suspend_card -> suspendCard()
-            R.id.action_suspend_note -> suspendNote()
-            R.id.action_reschedule_card -> viewModel.onEvent(ReviewerEvent.RescheduleCard)
-            R.id.action_delete -> {
-                Timber.i("Reviewer:: Delete note button pressed")
-                viewModel.onEvent(ReviewerEvent.DeleteNote)
-            }
-
-            R.id.action_toggle_auto_advance -> {
-                Timber.i("Reviewer:: Toggle Auto Advance button pressed")
-                toggleAutoAdvance()
-            }
-
-            R.id.action_change_whiteboard_pen_color -> {
-                Timber.i("Reviewer:: Pen Color button pressed")
-                changeWhiteboardPenColor()
-            }
-
-            R.id.action_save_whiteboard -> {
-                Timber.i("Reviewer:: Save whiteboard button pressed")
-                if (::whiteboardController.isInitialized) {
-                    whiteboardController.saveToFile()
-                }
-            }
-
-            R.id.action_clear_whiteboard -> {
-                Timber.i("Reviewer:: Clear whiteboard button pressed")
-                clearWhiteboard()
-            }
-
-            R.id.action_hide_whiteboard -> { // toggle whiteboard visibility
-                if (::whiteboardController.isInitialized) {
-                    Timber.i(
-                        "Reviewer:: Whiteboard visibility set to %b",
-                        !whiteboardController.isVisible,
-                    )
-                    whiteboardController.setVisibility(!whiteboardController.isVisible)
-                    refreshActionBar()
-                }
-            }
-
-            R.id.action_toggle_eraser -> { // toggle eraser mode
-                Timber.i("Reviewer:: Eraser button pressed")
-                toggleEraser()
-            }
-
-            R.id.action_toggle_stylus -> { // toggle stylus mode
-                Timber.i("Reviewer:: Stylus set to %b", !whiteboardViewModel.isStylusOnlyMode.value)
-                whiteboardViewModel.toggleStylusOnlyMode()
-                refreshActionBar()
-            }
-
-            R.id.action_toggle_whiteboard -> {
-                toggleWhiteboard()
-            }
-
-            R.id.action_open_deck_options -> {
-                Timber.i("Reviewer:: Opening deck options")
-                val i =
-                    DeckOptions.getIntent(
-                        this,
-                        getColUnsafe.decks.current().id,
-                    )
-                deckOptionsLauncher.launch(i)
-            }
-
-            R.id.action_select_tts -> {
-                Timber.i("Reviewer:: Select TTS button pressed")
-                showSelectTtsDialogue()
-            }
-
-            R.id.action_add_note_reviewer -> {
-                Timber.i("Reviewer:: Add note button pressed")
-                addNote()
-            }
-
-            R.id.action_card_info -> {
-                Timber.i("Card Viewer:: Card Info")
-                openCardInfo()
-            }
-
-            in USER_ACTION_MENU_IDS -> {
-                val actionNumber = USER_ACTION_MENU_IDS.indexOf(item.itemId) + 1
-                userAction(actionNumber)
-            }
-
-            else -> {
-                return super.onOptionsItemSelected(item)
-            }
-        }
-        return true
     }
 
     public override fun toggleWhiteboard() {
@@ -585,8 +353,8 @@ open class Reviewer :
 
     override fun replayVoice() {
         if (!voicePlaybackViewModel.isVisible.value) {
+            voicePlaybackUserToggled = true
             voicePlaybackViewModel.setVisible(true)
-            viewModel.onEvent(ReviewerEvent.OnVoicePlaybackStateChanged(true))
         }
         if (voicePlaybackViewModel.hasRecording) {
             voicePlaybackViewModel.playRecording()
@@ -595,22 +363,14 @@ open class Reviewer :
 
     override fun recordVoice() {
         if (!voicePlaybackViewModel.isVisible.value) {
+            voicePlaybackUserToggled = true
             voicePlaybackViewModel.setVisible(true)
-            viewModel.onEvent(ReviewerEvent.OnVoicePlaybackStateChanged(true))
         }
         voicePlaybackViewModel.startRecordingIfIdle(this)
     }
 
     override fun saveRecording() {
         voicePlaybackViewModel.stopAndSaveRecording()
-    }
-
-    override fun updateForNewCard() {
-        Timber.i("updateForNewCard")
-        if (::whiteboardController.isInitialized) {
-            whiteboardController.updateForNewCard()
-        }
-        voicePlaybackViewModel.discardRecording()
     }
 
     override fun closeReviewer(result: Int) {
@@ -628,7 +388,7 @@ open class Reviewer :
         if (handler === viewModel) {
             return
         }
-        super.opExecuted(changes, handler)
+        reloadWhenResumed()
     }
 
     override fun onRequestPermissionsResult(
@@ -644,11 +404,6 @@ open class Reviewer :
             // Audio permission granted, start recording
             voicePlaybackViewModel.toggleRecording(this)
         }
-    }
-
-    private fun showResetCardDialog() {
-        Timber.i("showResetCardDialog() Reset progress button pressed")
-        showDialogFragment(ForgetCardsDialog())
     }
 
     fun addNote(fromGesture: Gesture? = null) {
@@ -679,247 +434,11 @@ open class Reviewer :
         startActivityWithAnimation(intent, animation)
     }
 
-    // Related to https://github.com/ankidroid/Anki-Android/pull/11061#issuecomment-1107868455
-    @NeedsTest("Order of operations needs Testing around Menu (Overflow) Icons and their colors.")
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        Timber.d("onCreateOptionsMenu()")
-        // NOTE: This is called every time a new question is shown via invalidate options menu
-        menuInflater.inflate(R.menu.reviewer, menu)
-        menu.findItem(R.id.action_flag).subMenu?.let { subMenu -> setupFlags(subMenu) }
-        displayIcons(menu)
-        actionButtons.setCustomButtonsStatus(menu)
-        val alpha = Themes.ALPHA_ICON_ENABLED_LIGHT
-        val markCardIcon = menu.findItem(R.id.action_mark_card)
-        if (currentCard != null && isMarked(getColUnsafe, currentCard!!.note(getColUnsafe))) {
-            markCardIcon.setTitle(R.string.menu_unmark_note).setIcon(R.drawable.ic_star_white)
-        } else {
-            markCardIcon.setTitle(R.string.menu_mark_note).setIcon(R.drawable.ic_star_border_white)
-        }
-        markCardIcon.iconAlpha = alpha
-
-        val flagIcon = menu.findItem(R.id.action_flag)
-        if (flagIcon != null) {
-            if (currentCard != null) {
-                val flag = currentCard!!.flag
-                flagIcon.setIcon(flag.drawableRes)
-                if (flag == Flag.NONE && actionButtons.status.flagsIsOverflown()) {
-                    val flagColor =
-                        ThemeUtils.getThemeAttrColor(this, android.R.attr.colorControlNormal)
-                    flagIcon.icon?.mutate()?.setTint(flagColor)
-                }
-            }
-        }
-
-        // Anki Desktop Translations
-        menu.findItem(R.id.action_reschedule_card).title =
-            TR.actionsSetDueDate().toSentenceCase(this, R.string.sentence_set_due_date)
-
-        // Undo button
-        @DrawableRes val undoIconId: Int
-        val undoEnabled: Boolean
-        val whiteboardIsShownAndHasStrokes =
-            ::whiteboardController.isInitialized && whiteboardController.isVisible && whiteboardController.canUndo()
-        if (whiteboardIsShownAndHasStrokes) {
-            undoIconId = R.drawable.ic_arrow_u_left_top
-            undoEnabled = true
-        } else {
-            undoIconId = R.drawable.ic_undo_white
-            undoEnabled = colIsOpenUnsafe() && getColUnsafe.undoAvailable()
-            // Eraser state is now managed by WhiteboardViewModel
-        }
-        val alphaUndo = Themes.ALPHA_ICON_ENABLED_LIGHT
-        val undoIcon = menu.findItem(R.id.action_undo)
-        undoIcon.setIcon(undoIconId)
-        undoIcon.setEnabled(undoEnabled).iconAlpha = alphaUndo
-        undoIcon.actionView!!.isEnabled = undoEnabled
-        val toggleEraserIcon = menu.findItem((R.id.action_toggle_eraser))
-        if (colIsOpenUnsafe()) { // Required mostly because there are tests where `col` is null
-            if (whiteboardIsShownAndHasStrokes) {
-                // Make Undo action title to whiteboard Undo specific one
-                undoIcon.title = resources.getString(R.string.undo_action_whiteboard_last_stroke)
-
-                // Show whiteboard Eraser action button
-                if (!actionButtons.status.toggleEraserIsDisabled()) {
-                    toggleEraserIcon.isVisible = true
-                }
-            } else {
-                // Disable whiteboard eraser action button (eraser state is managed by ViewModel)
-
-                if (getColUnsafe.undoAvailable()) {
-                    // set the undo title to a named action ('Undo Answer Card' etc...)
-                    undoIcon.title = getColUnsafe.undoLabel()
-                } else {
-                    // In this case, there is no object word for the verb, "Undo".
-                    // So in some languages such as Japanese, which have pre- / post-positional particle with the object,
-                    // we need to use the string for just "Undo" instead of the string for "Undo %s".
-                    undoIcon.title = resources.getString(R.string.undo)
-                    undoIcon.iconAlpha = Themes.ALPHA_ICON_DISABLED_LIGHT
-                }
-            }
-
-            // Set the undo tooltip, only if the icon is shown in the action bar
-            undoIcon.actionView?.let { undoView ->
-                TooltipCompat.setTooltipText(undoView, undoIcon.title)
-            }
-
-            menu.findItem(R.id.action_redo)?.apply {
-                if (getColUnsafe.redoAvailable()) {
-                    title = getColUnsafe.redoLabel()
-                    iconAlpha = Themes.ALPHA_ICON_ENABLED_LIGHT
-                    isEnabled = true
-                } else {
-                    setTitle(R.string.redo)
-                    iconAlpha = Themes.ALPHA_ICON_DISABLED_LIGHT
-                    isEnabled = false
-                }
-            }
-        }
-        menu.findItem(R.id.action_toggle_auto_advance).apply {
-            if (actionButtons.status.autoAdvanceMenuIsNeverShown()) return@apply
-            // always show if enabled (to allow disabling)
-            // otherwise show if it will have an effect
-            isVisible = automaticAnswer.isEnabled() || automaticAnswer.isUsable()
-        }
-
-        val toggleWhiteboardIcon = menu.findItem(R.id.action_toggle_whiteboard)
-        val toggleStylusIcon = menu.findItem(R.id.action_toggle_stylus)
-        val hideWhiteboardIcon = menu.findItem(R.id.action_hide_whiteboard)
-        val changePenColorIcon = menu.findItem(R.id.action_change_whiteboard_pen_color)
-        // White board button
-        if (::whiteboardController.isInitialized && whiteboardController.isEnabled) {
-            // Configure the whiteboard related items in the action bar
-            toggleWhiteboardIcon.setTitle(R.string.disable_whiteboard)
-            // Always allow "Disable Whiteboard", even if "Enable Whiteboard" is disabled
-            toggleWhiteboardIcon.isVisible = true
-            if (!actionButtons.status.toggleStylusIsDisabled()) {
-                toggleStylusIcon.isVisible = true
-            }
-            if (!actionButtons.status.hideWhiteboardIsDisabled()) {
-                hideWhiteboardIcon.isVisible = true
-            }
-            if (!actionButtons.status.clearWhiteboardIsDisabled()) {
-                menu.findItem(R.id.action_clear_whiteboard).isVisible = true
-            }
-            if (!actionButtons.status.saveWhiteboardIsDisabled()) {
-                menu.findItem(R.id.action_save_whiteboard).isVisible = true
-            }
-            if (!actionButtons.status.whiteboardPenColorIsDisabled()) {
-                changePenColorIcon.isVisible = true
-            }
-            val whiteboardIcon =
-                ContextCompat
-                    .getDrawable(applicationContext, R.drawable.ic_gesture_white)!!
-                    .mutate()
-            val stylusIcon =
-                ContextCompat.getDrawable(this, R.drawable.ic_gesture_stylus)!!.mutate()
-            val whiteboardColorPaletteIcon =
-                ContextCompat
-                    .getDrawable(applicationContext, R.drawable.ic_color_lens_white_24dp)!!
-                    .mutate()
-            val eraserIcon =
-                ContextCompat.getDrawable(applicationContext, R.drawable.ic_eraser)!!.mutate()
-            if (::whiteboardController.isInitialized && whiteboardController.isVisible) {
-                // "hide whiteboard" icon
-                whiteboardIcon.alpha = Themes.ALPHA_ICON_ENABLED_LIGHT
-                hideWhiteboardIcon.icon = whiteboardIcon
-                hideWhiteboardIcon.setTitle(R.string.hide_whiteboard)
-                whiteboardColorPaletteIcon.alpha = Themes.ALPHA_ICON_ENABLED_LIGHT
-                // eraser icon
-                toggleEraserIcon.icon = eraserIcon
-                if (whiteboardViewModel.isEraserActive.value) {
-                    toggleEraserIcon.setTitle(R.string.disable_eraser)
-                } else { // default
-                    toggleEraserIcon.setTitle(R.string.enable_eraser)
-                }
-                // whiteboard editor icon
-                changePenColorIcon.icon = whiteboardColorPaletteIcon
-                if (whiteboardViewModel.isStylusOnlyMode.value) {
-                    toggleStylusIcon.setTitle(R.string.disable_stylus)
-                    stylusIcon.alpha = Themes.ALPHA_ICON_ENABLED_LIGHT
-                } else {
-                    toggleStylusIcon.setTitle(R.string.enable_stylus)
-                    stylusIcon.alpha = Themes.ALPHA_ICON_DISABLED_LIGHT
-                }
-                toggleStylusIcon.icon = stylusIcon
-            } else {
-                whiteboardIcon.alpha = Themes.ALPHA_ICON_DISABLED_LIGHT
-                hideWhiteboardIcon.icon = whiteboardIcon
-                hideWhiteboardIcon.setTitle(R.string.show_whiteboard)
-                whiteboardColorPaletteIcon.alpha = Themes.ALPHA_ICON_DISABLED_LIGHT
-                stylusIcon.alpha = Themes.ALPHA_ICON_DISABLED_LIGHT
-                toggleStylusIcon.isEnabled = false
-                toggleStylusIcon.icon = stylusIcon
-                changePenColorIcon.isEnabled = false
-                changePenColorIcon.icon = whiteboardColorPaletteIcon
-            }
-        } else {
-            toggleWhiteboardIcon.setTitle(R.string.enable_whiteboard)
-        }
-        if (colIsOpenUnsafe() && getColUnsafe.decks.isFiltered(parentDid)) {
-            menu.findItem(R.id.action_open_deck_options).isVisible = false
-        }
-        if (tts.enabled && !actionButtons.status.selectTtsIsDisabled()) {
-            menu.findItem(R.id.action_select_tts).isVisible = true
-        }
-        if (!suspendNoteAvailable() && !actionButtons.status.suspendIsDisabled()) {
-            menu.findItem(R.id.action_suspend).isVisible = false
-            menu.findItem(R.id.action_suspend_card).isVisible = true
-        }
-        if (!buryNoteAvailable() && !actionButtons.status.buryIsDisabled()) {
-            menu.findItem(R.id.action_bury).isVisible = false
-            menu.findItem(R.id.action_bury_card).isVisible = true
-        }
-
-        val voicePlaybackIcon = menu.findItem(R.id.action_toggle_mic_tool_bar)
-        if (voicePlaybackViewModel.isVisible.value) {
-            voicePlaybackIcon.setTitle(R.string.menu_disable_voice_playback)
-            // #18477: always show 'disable', even if 'enable' was invisible
-            voicePlaybackIcon.isVisible = true
-        } else {
-            voicePlaybackIcon.setTitle(R.string.menu_enable_voice_playback)
-        }
-
-        increaseHorizontalPaddingOfOverflowMenuIcons(menu)
-        tintOverflowMenuIcons(menu, skipIf = { isFlagItem(it) })
-
-        return super.onCreateOptionsMenu(menu)
-    }
-
-    private fun setupFlags(subMenu: SubMenu) {
-        lifecycleScope.launch {
-            for ((flag, displayName) in Flag.queryDisplayNames()) {
-                subMenu.findItem(flag.id).title = displayName
-                flagItemIds.add(flag.id)
-            }
-        }
-    }
-
-    @SuppressLint("RestrictedApi")
-    private fun displayIcons(menu: Menu) {
-        try {
-            if (menu is MenuBuilder) {
-                // Use reflection to bypass package-private visibility
-                val method =
-                    menu.javaClass.getDeclaredMethod(
-                        "setOptionalIconsVisible",
-                        Boolean::class.javaPrimitiveType,
-                    )
-                method.isAccessible = true
-                method.invoke(menu, true)
-            }
-        } catch (e: Exception) {
-            Timber.w(e, "Failed to display icons in Over flow menu")
-        } catch (e: Error) {
-            Timber.w(e, "Failed to display icons in Over flow menu")
-        }
-    }
-
-    private fun isFlagItem(menuItem: MenuItem): Boolean = flagItemIds.contains(menuItem.itemId)
-
     override fun canAccessScheduler(): Boolean = true
 
-    override fun performReload() {
-        launchCatchingTask { updateCardAndRedraw() }
+    @VisibleForTesting(otherwise = VisibleForTesting.PROTECTED)
+    public override fun performReload() {
+        reloadWhenResumed()
     }
 
     override fun automaticShowAnswer() {
@@ -935,29 +454,8 @@ open class Reviewer :
 
     override fun restorePreferences(): SharedPreferences {
         val preferences = super.restorePreferences()
-        prefShowETA = preferences.getBoolean("showETA", false)
-        prefFullscreenReview = isFullScreenReview(preferences)
-        actionButtons.setup(preferences)
         hardwareInputProcessor.init(preferences)
         return preferences
-    }
-
-    override fun fillFlashcard() {
-        super.fillFlashcard()
-        if (::whiteboardController.isInitialized && !isDisplayingAnswer && whiteboardController.isVisible) {
-            whiteboardController.clear()
-        }
-    }
-
-    override fun onPageFinished(view: WebView) {
-        super.onPageFinished(view)
-        if (!displayAnswer) {
-            runStateMutationHook()
-        }
-    }
-
-    override suspend fun updateCurrentCard() {
-        viewModel.loadCardSuspend()
     }
 
     private suspend fun dealWithTimeBox(timebox: Collection.TimeboxReached) {
@@ -1003,20 +501,6 @@ open class Reviewer :
         viewModel.onEvent(ReviewerEvent.ShowAnswer)
     }
 
-    private fun runStateMutationHook() {
-        val state = queueState ?: return
-        if (state.customSchedulingJs.isEmpty()) return
-        val key = customSchedulingKey
-        val js = state.customSchedulingJs
-        webView?.evaluateJavascript(
-            """
-        anki.mutateNextCardStates('$key', async (states, customData, ctx) => { $js })
-            .catch(err => { console.log(err); window.location.href = "state-mutation-error:"; });
-""",
-            null,
-        )
-    }
-
     override fun onStop() {
         super.onStop()
         if (!isFinishing && colIsOpenUnsafe()) {
@@ -1025,13 +509,6 @@ open class Reviewer :
     }
 
     override fun getCardMediaPlayers(): List<CardMediaPlayer> = super.getCardMediaPlayers() + viewModel.cardMediaPlayer
-
-    override fun initControls() {
-        super.initControls()
-        if (::whiteboardController.isInitialized && whiteboardController.isEnabled) {
-            whiteboardController.setVisibility(whiteboardController.isVisible)
-        }
-    }
 
     override fun executeCommand(
         which: ViewerCommand,
@@ -1074,90 +551,6 @@ open class Reviewer :
         }
     }
 
-    @Retention(AnnotationRetention.SOURCE)
-    @IntDef(1, 2, 3, 4, 5, 6, 7, 8, 9)
-    annotation class UserAction
-
-    private fun userAction(
-        @UserAction number: Int,
-    ) {
-        Timber.v("userAction%d", number)
-        viewModel.onEvent(ReviewerEvent.RunCardScript(userActionScript(number)))
-    }
-
-    override fun restoreCollectionPreferences(col: Collection) {
-        super.restoreCollectionPreferences(col)
-        showRemainingCardCount = col.config.get("dueCounts") ?: true
-        stopTimerOnAnswer = col.decks.configDictForDeckId(col.decks.current().id).stopTimerOnAnswer
-    }
-
-    override fun onSingleTap(): Boolean = false
-
-    override fun onCardEdited(card: Card) {
-        super.onCardEdited(card)
-        if (::whiteboardController.isInitialized && whiteboardController.isEnabled) {
-            whiteboardController.clear()
-        }
-        if (!isDisplayingAnswer) {
-            // Editing the card may reuse mCurrentCard. If so, the scheduler won't call startTimer() to reset the timer
-            // QUESTIONABLE(legacy code): Only perform this if editing the question
-            card.startTimer()
-        }
-    }
-
-    override suspend fun handlePostRequest(
-        uri: PostRequestUri,
-        bytes: ByteArray,
-    ): ByteArray =
-        uri.backendMethodName?.let { methodName ->
-            when (methodName) {
-                "getSchedulingStatesWithContext" -> getSchedulingStatesWithContext()
-                "setSchedulingStates" -> setSchedulingStates(bytes)
-                "i18nResources" -> withCol { i18nResourcesRaw(bytes) }
-                else -> throw IllegalArgumentException("unhandled request: $methodName")
-            }
-        } ?: uri.jsApiMethodName?.let { methodName ->
-            jsApi.handleJsApiRequest(
-                methodName,
-                bytes,
-                returnDefaultValues = false,
-            )
-        } ?: throw IllegalArgumentException("unhandled request: $uri")
-
-    private fun getSchedulingStatesWithContext(): ByteArray {
-        val state = queueState ?: return ByteArray(0)
-        return state
-            .schedulingStatesWithContext()
-            .toBuilder()
-            .mergeStates(
-                state.states
-                    .toBuilder()
-                    .mergeCurrent(
-                        state.states.current
-                            .toBuilder()
-                            .setCustomData(state.topCard.customData)
-                            .build(),
-                    ).build(),
-            ).build()
-            .toByteArray()
-    }
-
-    private fun setSchedulingStates(bytes: ByteArray): ByteArray {
-        val state = queueState ?: return ByteArray(0)
-        val req = SetSchedulingStatesRequest.parseFrom(bytes)
-        if (req.key == customSchedulingKey) {
-            state.states = req.states
-        }
-        return ByteArray(0)
-    }
-
-    private fun disableDrawerSwipeOnConflicts() {
-        if (gestureProcessor.isBound(Gesture.SWIPE_UP, Gesture.SWIPE_DOWN, Gesture.SWIPE_RIGHT)) {
-            hasDrawerSwipeConflicts = true
-            super.disableDrawerSwipe()
-        }
-    }
-
     private fun toggleAutoAdvance() {
         if (automaticAnswer.isDisabled) {
             Timber.i("Re-enabling auto advance")
@@ -1172,33 +565,6 @@ open class Reviewer :
 
     override val currentCardId: CardId?
         get() = currentCard?.id
-
-    /**
-     * Whether dismiss note is available for current card and specified DismissType
-     * @return true if there is another card of same note that could be dismissed
-     */
-    private fun suspendNoteAvailable(): Boolean {
-        val card = currentCard ?: return false
-        // whether there exists a sibling not suspended
-        return getColUnsafe.db.queryScalar(
-            "select 1 from cards where nid = ? and id != ? and queue != ${QueueType.Suspended.code} limit 1",
-            card.nid,
-            card.id,
-        ) == 1
-    }
-
-    private fun buryNoteAvailable(): Boolean {
-        val card = currentCard ?: return false
-        // whether there exists a sibling which is neither suspended nor buried
-        return getColUnsafe.db.queryScalar(
-            "select 1 from cards where nid = ? and id != ? and queue >= ${QueueType.New.code} limit 1",
-            card.nid,
-            card.id,
-        ) == 1
-    }
-
-    @VisibleForTesting(otherwise = VisibleForTesting.NONE)
-    fun hasDrawerSwipeConflicts(): Boolean = hasDrawerSwipeConflicts
 
     override fun getCardDataForJsApi(): AnkiDroidJsAPI.CardDataForJsApi {
         val cardDataForJsAPI =
@@ -1218,7 +584,7 @@ open class Reviewer :
                     nextTime3 = ""
                     nextTime4 = ""
                 }
-                eta = this@Reviewer.eta
+                eta = 0
             }
         return cardDataForJsAPI
     }
@@ -1228,20 +594,6 @@ open class Reviewer :
          * Bundle key for the deck id to review.
          */
         const val EXTRA_DECK_ID = "deckId"
-
-        /** Menu item IDs for user actions, ordered 1-9 */
-        private val USER_ACTION_MENU_IDS =
-            listOf(
-                R.id.user_action_1,
-                R.id.user_action_2,
-                R.id.user_action_3,
-                R.id.user_action_4,
-                R.id.user_action_5,
-                R.id.user_action_6,
-                R.id.user_action_7,
-                R.id.user_action_8,
-                R.id.user_action_9,
-            )
 
         fun getIntent(context: Context): Intent = Intent(context, Reviewer::class.java)
     }

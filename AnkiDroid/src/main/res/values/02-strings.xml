@@ -27,7 +27,7 @@
     <!-- Reviewer.kt (Study Screen) -->
     <string name="save_whiteboard" maxLength="28">Save whiteboard</string>
     <string name="enable_stylus" maxLength="28">Enable stylus writing</string>
-    <string name="disable_stylus">Disable stylus writing</string>
+    <string name="disable_stylus" tools:ignore="UnusedResources">Disable stylus writing</string>
     <string name="eraser" maxLength="28">Eraser</string>
     <string name="add_brush" maxLength="28">Add brush</string>
     <string name="whiteboard_align_left" comment="Option to align the whiteboard toolbar on the left" maxLength="28"
@@ -57,9 +57,9 @@
     <string name="enable_whiteboard" maxLength="28">Enable whiteboard</string>
 
     <string name="disable_whiteboard">Disable whiteboard</string>
-    <string name="show_whiteboard">Show whiteboard</string>
+    <string name="show_whiteboard" tools:ignore="UnusedResources">Show whiteboard</string>
     <string name="enable_eraser" maxLength="28">Enable eraser</string>
-    <string name="disable_eraser" maxLength="28">Disable eraser</string>
+    <string name="disable_eraser" maxLength="28" tools:ignore="UnusedResources">Disable eraser</string>
     <string name="hide_whiteboard" maxLength="28">Hide whiteboard</string>
     <string name="clear_whiteboard" maxLength="28">Clear whiteboard</string>
     <string name="replay_media" maxLength="28">Replay media</string>
@@ -130,7 +130,7 @@
     <string name="fact_adder_intent_title" comment="Label of the 'Add Note' window. This title can't be seen in AnkiDroid directly.">Hirameki card</string>
     <string name="note_editor_copy_note" maxLength="28">Copy note</string>
     <string name="card_editor_reposition_card" comment="reposition a card in the new queue" maxLength="28">Reposition</string>
-    <string name="card_editor_reset_card" comment="Reset card progress button. Duplicated in reset_progress for generic context" maxLength="28">Reset progress</string>
+    <string name="card_editor_reset_card" comment="Reset card progress button. Duplicated in reset_progress for generic context" maxLength="28" tools:ignore="UnusedResources">Reset progress</string>
     <string name="card_editor_reschedule_card" comment="Action to reschedule a card" maxLength="28">Reschedule</string>
     <string name="card_editor_preview_card" comment="Button offering to preview some card(s)" maxLength="28">Preview</string>
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Copy as Markdown</string>

@@ -103,6 +103,35 @@ class AutomaticAnswerTest : JvmTest() {
         assertThat("call not executed due to disable", answerValue.questionShown, equalTo(false))
     }
 
+    @Test
+    fun `updateSettings replaces config, cancels pending tasks, and keeps enabled state`() {
+        val answerValue = AutoAnswerMock()
+        val answer = validAnswer(answerValue, enable = true)
+        answer.scheduleAutomaticDisplayAnswer()
+
+        val updated =
+            AutomaticAnswerSettings(
+                answerAction = AutomaticAnswerAction.ANSWER_GOOD,
+                secondsToShowQuestionFor = 2.0,
+                secondsToShowAnswerFor = 4.0,
+            )
+        answer.updateSettings(updated)
+
+        assertThat("settings updated", answer.settings, equalTo(updated))
+        assertThat("still enabled after update", answer.isEnabled(), equalTo(true))
+        waitForTaskCompletion()
+        assertThat("previously scheduled task was cancelled", answerValue.answerShown, equalTo(false))
+
+        // Rescheduling after updateSettings must work (hasPlayedSounds was reset) and pass updated action
+        answer.scheduleAutomaticDisplayAnswer()
+        waitForTaskCompletion()
+        assertThat("rescheduled task fires with new settings", answerValue.answerShown, equalTo(true))
+
+        answer.scheduleAutomaticDisplayQuestion()
+        waitForTaskCompletion()
+        assertThat("question action uses updated answerAction", answerValue.lastAction, equalTo(AutomaticAnswerAction.ANSWER_GOOD))
+    }
+
     private fun waitForTaskCompletion() {
         runUiThreadTasksIncludingDelayedTasks()
     }
@@ -143,6 +172,7 @@ class AutomaticAnswerTest : JvmTest() {
     private class AutoAnswerMock(
         var answerShown: Boolean = false,
         var questionShown: Boolean = false,
+        var lastAction: AutomaticAnswerAction? = null,
     ) : AutomaticallyAnswered {
         override fun automaticShowAnswer() {
             answerShown = true
@@ -150,6 +180,7 @@ class AutomaticAnswerTest : JvmTest() {
 
         override fun automaticShowQuestion(action: AutomaticAnswerAction) {
             questionShown = true
+            lastAction = action
         }
     }
 

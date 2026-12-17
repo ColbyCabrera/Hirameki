@@ -35,6 +35,20 @@
     <item type="id" name="action_set_due_date"/>
     <item type="id" name="action_browse"/>
     <item type="id" name="action_statistics"/>
+    <item type="id" name="action_add_note_reviewer"/>
+    <item type="id" name="action_bury"/>
+    <item type="id" name="action_change_whiteboard_pen_color"/>
+    <item type="id" name="action_clear_whiteboard"/>
+    <item type="id" name="action_hide_whiteboard"/>
+    <item type="id" name="action_replay"/>
+    <item type="id" name="action_save_whiteboard"/>
+    <item type="id" name="action_schedule"/>
+    <item type="id" name="action_select_tts"/>
+    <item type="id" name="action_suspend"/>
+    <item type="id" name="action_tag"/>
+    <item type="id" name="action_toggle_eraser"/>
+    <item type="id" name="action_toggle_mic_tool_bar"/>
+    <item type="id" name="action_toggle_stylus"/>
 
     <item type="id" name="user_action_1"/>
     <item type="id" name="user_action_2"/>
