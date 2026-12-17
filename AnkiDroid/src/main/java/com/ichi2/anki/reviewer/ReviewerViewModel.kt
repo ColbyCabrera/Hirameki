@@ -23,17 +23,18 @@ import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.R
 import com.ichi2.anki.cardviewer.CardMediaPlayer
+import com.ichi2.anki.cardviewer.CardSoundConfig
 import com.ichi2.anki.cardviewer.MediaErrorBehavior
 import com.ichi2.anki.cardviewer.MediaErrorListener
 import com.ichi2.anki.cardviewer.SingleCardSide
 import com.ichi2.anki.cardviewer.TypeAnswer
 import com.ichi2.anki.dialogs.compose.TagsState
 import com.ichi2.anki.ioDispatcher
+import com.ichi2.anki.libanki.AvTag
 import com.ichi2.anki.libanki.Card
 import com.ichi2.anki.libanki.CardId
 import com.ichi2.anki.libanki.Collection
 import com.ichi2.anki.libanki.Sound
-import com.ichi2.anki.libanki.SoundOrVideoTag
 import com.ichi2.anki.libanki.Tags
 import com.ichi2.anki.libanki.TemplateManager.TemplateRenderContext.TemplateRenderOutput
 import com.ichi2.anki.libanki.TtsPlayer
@@ -50,8 +51,9 @@ import com.ichi2.anki.reviewer.card.CardDisplay
 import com.ichi2.anki.servicelayer.NoteService
 import com.ichi2.anki.utils.CollectionPreferences
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -80,14 +82,35 @@ sealed class MediaError(
     ) : MediaError(message)
 }
 
+sealed interface CardPhase {
+    data object Loading : CardPhase
+
+    data object Finished : CardPhase
+
+    sealed interface Active : CardPhase {
+        val cardDisplayIndex: Long
+        val queue: CurrentQueueState
+        val card: Card get() = queue.topCard
+    }
+
+    data class Question(
+        override val cardDisplayIndex: Long,
+        override val queue: CurrentQueueState,
+    ) : Active
+
+    data class Answer(
+        override val cardDisplayIndex: Long,
+        override val queue: CurrentQueueState,
+    ) : Active
+}
+
 data class ReviewerState(
-    val cardDisplayIndex: Long = 0L,
+    val phase: CardPhase = CardPhase.Loading,
     val newCount: Int = 0,
     val learnCount: Int = 0,
     val reviewCount: Int = 0,
     val chosenAnswer: String = "",
     val answerFeedback: AnswerFeedback? = null,
-    val isAnswerShown: Boolean = false,
     val questionHtml: String = "",
     val answerHtml: String = "",
     val bodyClass: String = "",
@@ -100,12 +123,17 @@ data class ReviewerState(
     val flag: Int = 0,
     val isMediaAutoplayEnabled: Boolean = false,
     val mediaDirectory: File? = null,
-    val isFinished: Boolean = false,
     val isWhiteboardEnabled: Boolean = false,
     val isVoicePlaybackEnabled: Boolean = false,
     val mediaError: MediaError? = null,
     val answerButtonsAppearance: AnswerButtonsAppearance = AnswerButtonsAppearance(),
 ) {
+    val cardDisplayIndex: Long
+        get() = (phase as? CardPhase.Active)?.cardDisplayIndex ?: 0L
+    val isAnswerShown: Boolean
+        get() = phase is CardPhase.Answer
+    val isFinished: Boolean
+        get() = phase is CardPhase.Finished
     val cardDisplay: CardDisplay
         get() = CardDisplay(cardDisplayIndex, isAnswerShown, questionHtml, answerHtml, bodyClass, baseUrl)
 }
@@ -274,23 +302,17 @@ class ReviewerViewModel(
         )
     val state: StateFlow<ReviewerState> = _state.asStateFlow()
 
-    private val _effect = MutableSharedFlow<ReviewerEffect>()
+    internal val currentCard: Card?
+        get() = (_state.value.phase as? CardPhase.Active)?.card
+
+    internal val currentQueueState: CurrentQueueState?
+        get() = (_state.value.phase as? CardPhase.Active)?.queue
+
+    private val _effect = MutableSharedFlow<ReviewerEffect>(extraBufferCapacity = 64)
     val effect: SharedFlow<ReviewerEffect> = _effect.asSharedFlow()
 
     private val _evalCommand = MutableStateFlow<List<ReviewerJavascriptCommand>>(emptyList())
     val evalCommand: StateFlow<List<ReviewerJavascriptCommand>> = _evalCommand.asStateFlow()
-
-    private val _currentCardFlow = MutableStateFlow<Card?>(null)
-    val currentCardFlow: StateFlow<Card?> = _currentCardFlow.asStateFlow()
-
-    internal var currentCard: Card?
-        get() = _currentCardFlow.value
-        set(value) {
-            _currentCardFlow.value = value
-        }
-    private var queueState: CurrentQueueState? = null
-    private val _queueStateFlow = MutableStateFlow<CurrentQueueState?>(null)
-    val queueStateFlow: StateFlow<CurrentQueueState?> = _queueStateFlow.asStateFlow()
 
     // Tags dialog state
     private val _tagsState = MutableStateFlow<TagsState>(TagsState.Loading)
@@ -311,111 +333,95 @@ class ReviewerViewModel(
     private val _setDueDateCardId = MutableStateFlow<Long?>(null)
     val setDueDateCardId: StateFlow<Long?> = _setDueDateCardId.asStateFlow()
 
-    private val _flowOfDeleteResult = MutableSharedFlow<Int>()
+    private val _flowOfDeleteResult = MutableSharedFlow<Int>(extraBufferCapacity = 64)
     val flowOfDeleteResult: SharedFlow<Int> = _flowOfDeleteResult.asSharedFlow()
     private val nextJavascriptCommandId = AtomicInteger(0)
     internal val typeAnswer = TypeAnswer.createInstance(app.sharedPrefs())
     private val _autoAdvanceSignals = MutableSharedFlow<AutoAdvanceSignal>(extraBufferCapacity = 64)
     val autoAdvanceSignals: SharedFlow<AutoAdvanceSignal> = _autoAdvanceSignals.asSharedFlow()
 
+    // Actor-only state (declared before init so UnconfinedTestDispatcher sees initialized values).
+    private var nextDisplayIndex = 0L
     private var autoAdvanceWaitsForAudio = true
 
     internal val cardMediaPlayer: CardMediaPlayer =
         CardMediaPlayer(
-            { script ->
+            javascriptEvaluator = { script ->
                 enqueueJavascriptCommand(script)
             },
-            object : MediaErrorListener {
-                override fun onError(uri: Uri): MediaErrorBehavior {
-                    Timber.w("Error playing media: %s", uri)
-                    val message = getApplication<Application>().getString(R.string.media_load_failed)
-                    _state.update { it.copy(mediaError = MediaError.PlaybackError(uri, message)) }
-                    return MediaErrorBehavior.CONTINUE_MEDIA
-                }
-
-                override fun onMediaPlayerError(
-                    mp: MediaPlayer?,
-                    which: Int,
-                    extra: Int,
-                    uri: Uri,
-                ): MediaErrorBehavior {
-                    Timber.w("Error playing media: %s", uri)
-                    val message = getApplication<Application>().getString(R.string.media_load_failed)
-                    _state.update { it.copy(mediaError = MediaError.PlaybackError(uri, message)) }
-                    return MediaErrorBehavior.CONTINUE_MEDIA
-                }
-
-                override fun onTtsError(
-                    error: TtsPlayer.TtsError,
-                    isAutomaticPlayback: Boolean,
-                ) {
-                    Timber.w("TTS error: %s", error)
-                    if (!isAutomaticPlayback) {
-                        val message = getApplication<Application>().getString(R.string.tts_playback_failed)
-                        _state.update { it.copy(mediaError = MediaError.TtsError(error, message)) }
+            mediaErrorListener =
+                object : MediaErrorListener {
+                    override fun onError(uri: Uri): MediaErrorBehavior {
+                        Timber.w("Error playing media: %s", uri)
+                        val message = getApplication<Application>().getString(R.string.media_load_failed)
+                        _state.update { it.copy(mediaError = MediaError.PlaybackError(uri, message)) }
+                        return MediaErrorBehavior.CONTINUE_MEDIA
                     }
-                }
-            },
+
+                    override fun onMediaPlayerError(
+                        mp: MediaPlayer?,
+                        which: Int,
+                        extra: Int,
+                        uri: Uri,
+                    ): MediaErrorBehavior {
+                        Timber.w("Error playing media: %s", uri)
+                        val message = getApplication<Application>().getString(R.string.media_load_failed)
+                        _state.update { it.copy(mediaError = MediaError.PlaybackError(uri, message)) }
+                        return MediaErrorBehavior.CONTINUE_MEDIA
+                    }
+
+                    override fun onTtsError(
+                        error: TtsPlayer.TtsError,
+                        isAutomaticPlayback: Boolean,
+                    ) {
+                        Timber.w("TTS error: %s", error)
+                        if (!isAutomaticPlayback) {
+                            val message = getApplication<Application>().getString(R.string.tts_playback_failed)
+                            _state.update { it.copy(mediaError = MediaError.TtsError(error, message)) }
+                        }
+                    }
+                },
+            dispatcher = dispatcher,
         ).apply {
-            setOnMediaGroupCompletedListener { playedSide ->
+            setOnMediaGroupCompletedWithTokenListener { playedSide, token ->
                 val side = if (playedSide == CardSide.BOTH) CardSide.ANSWER else playedSide
-                _autoAdvanceSignals.tryEmit(AutoAdvanceSignal.MediaFinished(side))
+                _autoAdvanceSignals.tryEmit(AutoAdvanceSignal.MediaFinished(side, token))
             }
         }
 
-    private suspend fun signalSideShown(
+    /** Single FIFO queue serializing all card lifecycle mutations on [dispatcher]. */
+    private val cardActions = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+
+    private fun enqueue(action: suspend () -> Unit) {
+        cardActions.trySend(action)
+    }
+
+    private fun signalSideShown(
         side: CardSide,
         autoplaysMedia: Boolean,
+        token: Long,
     ) {
-        _autoAdvanceSignals.emit(AutoAdvanceSignal.SideShown(side, waitsForMedia = autoplaysMedia && autoAdvanceWaitsForAudio))
-    }
-
-    /** A job that is running for the current card. This is used to prevent multiple actions from running at the same time. */
-    private var cardActionJob: Job? = null
-
-    private fun trackCardAction(job: Job) {
-        cardActionJob = job
-        job.invokeOnCompletion {
-            if (cardActionJob === job) {
-                cardActionJob = null
-            }
-        }
-    }
-
-    /**
-     * Launches a card action job, preventing concurrent execution.
-     * If another job is active or the reviewer is finished, the new action is ignored.
-     * @param block The suspend function to execute
-     */
-    private fun launchCardAction(block: suspend () -> Unit) {
-        if (cardActionJob?.isActive == true || _state.value.isFinished) return
-        trackCardAction(
-            viewModelScope.launch(dispatcher) {
-                block()
-            },
-        )
-    }
-
-    /**
-     * Enqueues a card action behind the current in-flight action instead of dropping it, so a
-     * user's undo or rating still runs if an earlier action (e.g. a reload) is completing.
-     */
-    private fun enqueueCardAction(block: suspend () -> Unit) {
-        val currentJob = cardActionJob
-        if (currentJob?.isActive != true) {
-            trackCardAction(viewModelScope.launch(dispatcher) { block() })
-            return
-        }
-
-        trackCardAction(
-            viewModelScope.launch(dispatcher) {
-                currentJob.join()
-                block()
-            },
+        _autoAdvanceSignals.tryEmit(
+            AutoAdvanceSignal.SideShown(
+                side = side,
+                waitsForMedia = autoplaysMedia && autoAdvanceWaitsForAudio,
+                token = token,
+            ),
         )
     }
 
     init {
+        viewModelScope.launch(dispatcher) {
+            for (action in cardActions) {
+                try {
+                    action()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e(e, "Reviewer card action failed")
+                }
+            }
+        }
         onEvent(ReviewerEvent.LoadInitialCard)
     }
 
@@ -487,9 +493,9 @@ class ReviewerViewModel(
             is ReviewerEvent.ShowAnswer -> showAnswer()
             is ReviewerEvent.RateCard -> rateCard(event.rating)
             is ReviewerEvent.LoadInitialCard ->
-                launchCardAction {
+                enqueue {
                     withCol { startTimebox() }
-                    loadCardSuspend()
+                    loadCard(forceNewPresentation = true)
                 }
 
             is ReviewerEvent.OnTypedAnswerChanged -> onTypedAnswerChanged(event.newText)
@@ -526,7 +532,7 @@ class ReviewerViewModel(
     }
 
     private fun deckOptions() {
-        viewModelScope.launch { _effect.emit(ReviewerEffect.NavigateToDeckOptions) }
+        _effect.tryEmit(ReviewerEffect.NavigateToDeckOptions)
     }
 
     private fun onVoicePlaybackStateChanged(enabled: Boolean) {
@@ -534,15 +540,13 @@ class ReviewerViewModel(
     }
 
     private fun toggleVoicePlayback() {
-        viewModelScope.launch { _effect.emit(ReviewerEffect.ToggleVoicePlayback) }
+        _effect.tryEmit(ReviewerEffect.ToggleVoicePlayback)
     }
 
     private fun replayMedia() {
-        currentCard ?: return
-        viewModelScope.launch {
-            val side = if (_state.value.isAnswerShown) SingleCardSide.BACK else SingleCardSide.FRONT
-            cardMediaPlayer.replayAll(side)
-        }
+        val active = _state.value.phase as? CardPhase.Active ?: return
+        val side = if (active is CardPhase.Answer) SingleCardSide.BACK else SingleCardSide.FRONT
+        cardMediaPlayer.enqueueReplayAll(side, token = active.cardDisplayIndex)
     }
 
     private fun rescheduleCard() {
@@ -556,26 +560,28 @@ class ReviewerViewModel(
 
     private fun setDueDateConfirmed(count: Int) {
         val message = TR.schedulingSetDueDateDone(count)
-        viewModelScope.launch { _effect.emit(ReviewerEffect.ShowSnackbar(message)) }
-        reloadCard()
+        _effect.tryEmit(ReviewerEffect.ShowSnackbar(message))
         _setDueDateCardId.value = null
+        reloadCard()
     }
 
     private fun deleteNote() {
         val card = currentCard ?: return
-        viewModelScope.launch { _effect.emit(ReviewerEffect.ShowDeleteNoteDialog(card)) }
+        _effect.tryEmit(ReviewerEffect.ShowDeleteNoteDialog(card))
     }
 
     fun confirmDeleteNote(cardId: CardId? = currentCard?.id) {
         val targetCardId = cardId ?: return
-        launchCardAction {
+        enqueue {
             cardMediaPlayer.stop()
             val deletedCount =
                 undoableOp(this@ReviewerViewModel) {
                     removeNotes(cardIds = listOf(targetCardId))
                 }.count
-            loadCardSuspend()
-            _flowOfDeleteResult.emit(deletedCount)
+            if (deletedCount > 0) {
+                loadCard(forceNewPresentation = true)
+                _flowOfDeleteResult.tryEmit(deletedCount)
+            }
         }
     }
 
@@ -584,17 +590,17 @@ class ReviewerViewModel(
     }
 
     private fun undoAction() {
-        enqueueCardAction {
+        enqueue {
             // undo() throws if there is nothing to undo, e.g. from a gesture bound to Undo
             val changes =
                 undoableOp(this@ReviewerViewModel) {
                     if (undoAvailable()) undo() else OpChangesAfterUndo.getDefaultInstance()
                 }
             if (changes.operation.isEmpty()) {
-                _effect.emit(ReviewerEffect.ShowSnackbar(TR.actionsNothingToUndo()))
-                return@enqueueCardAction
+                _effect.tryEmit(ReviewerEffect.ShowSnackbar(TR.actionsNothingToUndo()))
+                return@enqueue
             }
-            loadCardSuspend()
+            loadCard(forceNewPresentation = true)
         }
     }
 
@@ -642,17 +648,16 @@ class ReviewerViewModel(
 
     fun updateNoteTags(newTags: Set<String>) {
         val card = currentCard ?: return
-        viewModelScope.launch {
+        _currentNoteTags.value = newTags
+        _showTagsDialog.value = false
+        enqueue {
             withCol {
                 val note = card.note(this)
                 note.setTagsFromStr(this, newTags.joinToString(" "))
-                this.updateNote(note)
+                updateNote(note)
             }
-            _currentNoteTags.value = newTags
-            _showTagsDialog.value = false
-
             // Reload card to update UI (e.g., marked state if "marked" tag changed)
-            reloadCardSuspend()
+            loadCard(forceNewPresentation = false)
         }
     }
 
@@ -678,80 +683,17 @@ class ReviewerViewModel(
     }
 
     private fun toggleWhiteboard() {
-        viewModelScope.launch { _effect.emit(ReviewerEffect.ToggleWhiteboard) }
+        _effect.tryEmit(ReviewerEffect.ToggleWhiteboard)
     }
 
     private fun redo() {
-        viewModelScope.launch { _effect.emit(ReviewerEffect.PerformRedo) }
-    }
-
-    internal suspend fun reloadCardSuspend() {
-        val card = currentCard ?: return
-        val showAudioPlayButtons = !CollectionPreferences.getHidePlayAudioButtons()
-
-        clearPendingJavascriptCommands()
-
-        try {
-            withCol { card.load(this) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Card might have been deleted (e.g. note type changed to one with fewer templates)
-            loadCardSuspend()
-            return
-        }
-
-        cardMediaPlayer.loadCardAvTags(card)
-        var queue: CurrentQueueState? = null
-        var updatedState: ReviewerState? = null
-        withCol {
-            val note = card.note(this)
-            typeAnswer.updateInfo(this, card, getApplication<Application>().resources)
-            val renderOutput = card.renderOutput(this, reload = true)
-            val questionHtml = typeAnswer.filterQuestion(renderOutput.questionText)
-            val answerHtml = typeAnswer.filterAnswer(renderOutput.answerText)
-            val processedQuestionHtml =
-                processHtml(questionHtml, renderOutput, this, showAudioPlayButtons)
-            val processedAnswerHtml =
-                processHtml(answerHtml, renderOutput, this, showAudioPlayButtons)
-
-            queue = this.sched.currentQueueState()
-
-            updatedState =
-                _state.value.copy(
-                    mediaError = null,
-                    newCount = queue?.counts?.new ?: 0,
-                    learnCount = queue?.counts?.lrn ?: 0,
-                    reviewCount = queue?.counts?.rev ?: 0,
-                    questionHtml = processedQuestionHtml,
-                    answerHtml = processedAnswerHtml,
-                    bodyClass = bodyClassForCardOrd(card.ord, nightMode = false),
-                    baseUrl = PostRequestBridge.BASE_URL,
-                    isAnswerShown = false,
-                    showTypeInAnswer = typeAnswer.correct != null,
-                    typedAnswerIsNumber = isUnsignedNumber(typeAnswer.correct),
-                    nextTimes = List(4) { "" },
-                    chosenAnswer = "",
-                    typedAnswer = "",
-                    isMarked = note.hasTag(this, "marked"),
-                    flag = card.userFlag(),
-                    mediaDirectory = this.media.dir,
-                    isFinished = false,
-                )
-        }
-        queue?.timeboxReached?.let { _effect.emit(ReviewerEffect.ShowTimeboxReachedDialog(it)) }
-        _state.value = requireNotNull(updatedState)
-        _queueStateFlow.value = queue
-        queueState = queue
-        signalSideShown(CardSide.QUESTION, autoplaysMedia = false)
+        _effect.tryEmit(ReviewerEffect.PerformRedo)
     }
 
     private fun editCard() {
         val card = currentCard ?: return
-        viewModelScope.launch {
-            clearPendingJavascriptCommands()
-            _effect.emit(ReviewerEffect.NavigateToEditCard(card.id))
-        }
+        clearPendingJavascriptCommands()
+        _effect.tryEmit(ReviewerEffect.NavigateToEditCard(card.id))
     }
 
     private fun linkClicked(url: String) {
@@ -776,9 +718,7 @@ class ReviewerViewModel(
 
             url.startsWith(MISSING_USER_ACTION_PREFIX) -> {
                 val actionNumber = url.removePrefix(MISSING_USER_ACTION_PREFIX)
-                viewModelScope.launch {
-                    _effect.emit(ReviewerEffect.ShowMissingUserActionDialog(actionNumber))
-                }
+                _effect.tryEmit(ReviewerEffect.ShowMissingUserActionDialog(actionNumber))
                 return
             }
         }
@@ -792,7 +732,7 @@ class ReviewerViewModel(
             // app which does may refuse us (SecurityException). Neither should close the reviewer.
             Timber.w(e, "Could not open card link %s", url)
             val message = getApplication<Application>().getString(R.string.activity_start_failed)
-            viewModelScope.launch { _effect.emit(ReviewerEffect.ShowSnackbar(message)) }
+            _effect.tryEmit(ReviewerEffect.ShowSnackbar(message))
         }
     }
 
@@ -804,175 +744,232 @@ class ReviewerViewModel(
         side: String,
         index: Int,
     ) {
-        viewModelScope.launch {
-            val card = currentCard ?: return@launch
-            val avTag =
-                withCol {
-                    val renderOutput = card.renderOutput(this)
-                    when (side) {
-                        "q" -> renderOutput.questionAvTags.getOrNull(index)
-                        "a" -> renderOutput.answerAvTags.getOrNull(index)
-                        else -> null
-                    }
-                }
-            if (avTag is SoundOrVideoTag) {
-                cardMediaPlayer.playOne(avTag)
+        if (_state.value.phase !is CardPhase.Active) return
+        val cardSide =
+            when (side) {
+                "q" -> CardSide.QUESTION
+                "a" -> CardSide.ANSWER
+                else -> return
             }
-        }
+        cardMediaPlayer.enqueuePlayAt(cardSide, index)
     }
 
-    private fun reloadCard() = launchCardAction { reloadCardSuspend() }
+    private fun reloadCard() = enqueue { loadCard(forceNewPresentation = false) }
 
     private fun onTypedAnswerChanged(newText: String) {
         _state.update { it.copy(typedAnswer = newText) }
     }
 
-    private suspend fun getNextCard(): Pair<Card, CurrentQueueState>? =
-        withCol {
-            this.sched.currentQueueState()?.let {
-                it.topCard.renderOutput(this, reload = true)
-                Pair(it.topCard, it)
-            }
-        }
-
+    /**
+     * Refreshes the displayed card from the queue on the actor and suspends until complete.
+     * Used by [com.ichi2.anki.Reviewer.updateCurrentCard] on external collection mutations; keeps
+     * [ReviewerState.cardDisplayIndex] when the same card still leads the queue (#285).
+     */
     internal suspend fun loadCardSuspend() {
-        val cardAndQueueState = getNextCard()
-        val showAudioPlayButtons = !CollectionPreferences.getHidePlayAudioButtons()
-        if (cardAndQueueState == null) {
-            clearPendingJavascriptCommands()
-            _state.update {
-                it.copy(
-                    isFinished = true,
-                    newCount = 0,
-                    learnCount = 0,
-                    reviewCount = 0,
-                    isMediaAutoplayEnabled = false,
-                )
+        val done = CompletableDeferred<Unit>()
+        val sent =
+            cardActions.trySend {
+                try {
+                    loadCard(forceNewPresentation = false)
+                } finally {
+                    done.complete(Unit)
+                }
             }
-            _effect.emit(ReviewerEffect.NavigateToDeckPicker)
-            currentCard = null
-            queueState = null
-            return
-        }
-        val (card, queue) = cardAndQueueState
-        clearPendingJavascriptCommands()
-        currentCard = card
-        queueState = queue
-        _queueStateFlow.value = queue
-        queue.timeboxReached?.let { _effect.emit(ReviewerEffect.ShowTimeboxReachedDialog(it)) }
-        cardMediaPlayer.loadCardAvTags(card)
-        withCol {
-            val note = card.note(this)
-            typeAnswer.updateInfo(this, card, getApplication<Application>().resources)
-            val renderOutput = card.renderOutput(this)
-            val questionHtml = typeAnswer.filterQuestion(renderOutput.questionText)
-            val answerHtml = typeAnswer.filterAnswer(renderOutput.answerText)
-            val processedQuestionHtml =
-                processHtml(questionHtml, renderOutput, this, showAudioPlayButtons)
-            val processedAnswerHtml =
-                processHtml(answerHtml, renderOutput, this, showAudioPlayButtons)
-            _state.update {
-                it.copy(
-                    cardDisplayIndex = it.cardDisplayIndex + 1,
-                    mediaError = null,
-                    newCount = queue.counts.new,
-                    learnCount = queue.counts.lrn,
-                    reviewCount = queue.counts.rev,
-                    questionHtml = processedQuestionHtml,
-                    answerHtml = processedAnswerHtml,
-                    bodyClass = bodyClassForCardOrd(card.ord, nightMode = false),
-                    baseUrl = PostRequestBridge.BASE_URL,
-                    isAnswerShown = false,
-                    showTypeInAnswer = typeAnswer.correct != null,
-                    typedAnswerIsNumber = isUnsignedNumber(typeAnswer.correct),
-                    nextTimes = List(4) { "" },
-                    chosenAnswer = "",
-                    typedAnswer = "",
+        if (sent.isSuccess) done.await()
+    }
+
+    private data class PreparedCard(
+        val queue: CurrentQueueState,
+        val questionHtml: String,
+        val answerHtml: String,
+        val questionAvTags: List<AvTag>,
+        val answerAvTags: List<AvTag>,
+        val soundConfig: CardSoundConfig,
+        val isMarked: Boolean,
+        val flag: Int,
+        val mediaDirectory: File,
+        val waitForAudio: Boolean,
+    )
+
+    private suspend fun loadCard(forceNewPresentation: Boolean) {
+        val previousActive = _state.value.phase as? CardPhase.Active
+        val showAudioPlayButtons = !CollectionPreferences.getHidePlayAudioButtons()
+        val previousConfig = if (cardMediaPlayer.hasConfig) cardMediaPlayer.config else null
+
+        val prepared =
+            withCol {
+                val queue = sched.currentQueueState() ?: return@withCol null
+                val card = queue.topCard
+                val note = card.note(this)
+                typeAnswer.updateInfo(this, card, getApplication<Application>().resources)
+                val renderOutput = card.renderOutput(this, reload = true)
+                val questionHtml = typeAnswer.filterQuestion(renderOutput.questionText)
+                val answerHtml = typeAnswer.filterAnswer(renderOutput.answerText)
+                val autoPlay = card.autoplay(this)
+                val soundConfig =
+                    if (previousConfig != null && previousConfig.appliesTo(card) && autoPlay == previousConfig.autoplay) {
+                        previousConfig
+                    } else {
+                        CardSoundConfig.create(this, card)
+                    }
+                PreparedCard(
+                    queue = queue,
+                    questionHtml = processHtml(questionHtml, renderOutput, this, showAudioPlayButtons),
+                    answerHtml = processHtml(answerHtml, renderOutput, this, showAudioPlayButtons),
+                    questionAvTags = renderOutput.questionAvTags,
+                    answerAvTags = renderOutput.answerAvTags,
+                    soundConfig = soundConfig,
                     isMarked = note.hasTag(this, "marked"),
                     flag = card.userFlag(),
-                    isMediaAutoplayEnabled = cardMediaPlayer.config.autoplay,
-                    mediaDirectory = this.media.dir,
-                    isFinished = false,
+                    mediaDirectory = media.dir,
+                    waitForAudio = decks.configDictForDeckId(card.did).waitForAudio,
                 )
             }
-            autoAdvanceWaitsForAudio = decks.configDictForDeckId(card.did).waitForAudio
+
+        if (prepared == null) {
+            publishFinished()
+            return
         }
-        signalSideShown(CardSide.QUESTION, autoplaysMedia = true)
-        cardMediaPlayer.autoplayAllForSide(SingleCardSide.FRONT.toCardSide())
+
+        val queue = prepared.queue
+        val card = queue.topCard
+        // #285: if Set Due Date, note edits, or a newly due card changed which card leads the
+        // queue, present the new leading card as a fresh card instead of keeping the old card.
+        val isSameCardReload = !forceNewPresentation && previousActive?.card?.id == card.id
+        if (isSameCardReload) {
+            card.timerStarted = previousActive.card.timerStarted
+        }
+
+        clearPendingJavascriptCommands()
+        val displayIndex = if (isSameCardReload) previousActive.cardDisplayIndex else ++nextDisplayIndex
+        autoAdvanceWaitsForAudio = prepared.waitForAudio
+        cardMediaPlayer.setCardMedia(prepared.questionAvTags, prepared.answerAvTags, prepared.soundConfig)
+
+        _state.update {
+            it.copy(
+                phase = CardPhase.Question(displayIndex, queue),
+                mediaError = null,
+                newCount = queue.counts.new,
+                learnCount = queue.counts.lrn,
+                reviewCount = queue.counts.rev,
+                questionHtml = prepared.questionHtml,
+                answerHtml = prepared.answerHtml,
+                bodyClass = bodyClassForCardOrd(card.ord, nightMode = false),
+                baseUrl = PostRequestBridge.BASE_URL,
+                showTypeInAnswer = typeAnswer.correct != null,
+                typedAnswerIsNumber = isUnsignedNumber(typeAnswer.correct),
+                nextTimes = List(4) { "" },
+                chosenAnswer = "",
+                typedAnswer = "",
+                isMarked = prepared.isMarked,
+                flag = prepared.flag,
+                isMediaAutoplayEnabled = prepared.soundConfig.autoplay,
+                mediaDirectory = prepared.mediaDirectory,
+            )
+        }
+
+        queue.timeboxReached?.let { _effect.tryEmit(ReviewerEffect.ShowTimeboxReachedDialog(it)) }
+        signalSideShown(CardSide.QUESTION, autoplaysMedia = !isSameCardReload, token = displayIndex)
+        if (!isSameCardReload) {
+            cardMediaPlayer.enqueueAutoplay(CardSide.QUESTION, token = displayIndex)
+        }
+    }
+
+    private fun publishFinished() {
+        val wasFinished = _state.value.phase is CardPhase.Finished
+        cardMediaPlayer.stop()
+        clearPendingJavascriptCommands()
+        _state.update {
+            it.copy(
+                phase = CardPhase.Finished,
+                newCount = 0,
+                learnCount = 0,
+                reviewCount = 0,
+                nextTimes = List(4) { "" },
+                chosenAnswer = "",
+                typedAnswer = "",
+                isMediaAutoplayEnabled = false,
+            )
+        }
+        if (!wasFinished) {
+            _effect.tryEmit(ReviewerEffect.NavigateToDeckPicker)
+        }
     }
 
     private fun showAnswer() {
-        val card = currentCard ?: return
-        val queue = queueState ?: return
+        val displayIndex = (_state.value.phase as? CardPhase.Question)?.cardDisplayIndex ?: return
+        enqueue { showAnswerFor(displayIndex) }
+    }
 
-        launchCardAction {
-            val showAudioPlayButtons = !CollectionPreferences.getHidePlayAudioButtons()
+    private suspend fun showAnswerFor(displayIndex: Long) {
+        val question =
+            (_state.value.phase as? CardPhase.Question)?.takeIf { it.cardDisplayIndex == displayIndex }
+                ?: return
+        val showAudioPlayButtons = !CollectionPreferences.getHidePlayAudioButtons()
+        val typedAnswer = _state.value.typedAnswer
+
+        val (processedAnswerHtml, paddedLabels) =
             withCol {
-                val labels = this.sched.describeNextStates(queue.states)
-                typeAnswer.input = _state.value.typedAnswer
-                val renderOutput = card.renderOutput(this)
+                val labels = sched.describeNextStates(question.queue.states)
+                typeAnswer.input = typedAnswer
+                val renderOutput = question.card.renderOutput(this)
                 val answerHtml = typeAnswer.filterAnswer(renderOutput.answerText)
-                val processedAnswerHtml =
-                    processHtml(answerHtml, renderOutput, this, showAudioPlayButtons)
-
-                val paddedLabels = (labels + List(4) { "" }).take(4)
-
-                _state.update {
-                    it.copy(
-                        answerHtml = processedAnswerHtml,
-                        isAnswerShown = true,
-                        nextTimes = paddedLabels,
-                    )
-                }
+                val html = processHtml(answerHtml, renderOutput, this, showAudioPlayButtons)
+                html to (labels + List(4) { "" }).take(4)
             }
-            signalSideShown(CardSide.ANSWER, autoplaysMedia = true)
-            cardMediaPlayer.autoplayAllForSide(SingleCardSide.BACK.toCardSide())
+
+        _state.update {
+            it.copy(
+                phase = CardPhase.Answer(question.cardDisplayIndex, question.queue),
+                answerHtml = processedAnswerHtml,
+                nextTimes = paddedLabels,
+            )
         }
+        signalSideShown(CardSide.ANSWER, autoplaysMedia = true, token = displayIndex)
+        cardMediaPlayer.enqueueAutoplay(CardSide.ANSWER, token = displayIndex)
     }
 
     private fun rateCard(rating: CardAnswer.Rating) {
-        val queue = queueState ?: return
-        val displayIndex = _state.value.cardDisplayIndex
-        if (!_state.value.isAnswerShown) return
+        val displayIndex = (_state.value.phase as? CardPhase.Answer)?.cardDisplayIndex ?: return
+        enqueue { rateCardFor(rating, displayIndex) }
+    }
 
-        // Queued, not dropped: showing the answer can still be stopping the question's audio
-        // after the answer buttons appear (#284).
-        enqueueCardAction {
-            // The card the user rated is no longer on screen or its answer was hidden (e.g. a
-            // double-tap already graded it, or UnanswerCard ran while queued).
-            if (queueState !== queue || _state.value.cardDisplayIndex != displayIndex || !_state.value.isAnswerShown) {
-                return@enqueueCardAction
-            }
-            var wasLeech = false
-            try {
-                withCol {
-                    this.sched.answerCard(queue, rating).also {
-                        wasLeech = this.sched.stateIsLeech(queue.states.again)
-                    }
+    private suspend fun rateCardFor(
+        rating: CardAnswer.Rating,
+        displayIndex: Long,
+    ) {
+        val answer =
+            (_state.value.phase as? CardPhase.Answer)?.takeIf { it.cardDisplayIndex == displayIndex }
+                ?: return
+        var wasLeech = false
+        try {
+            withCol {
+                sched.answerCard(answer.queue, rating).also {
+                    wasLeech = sched.stateIsLeech(answer.queue.states.again)
                 }
-            } catch (e: BackendException) {
-                if (!e.isStaleQueueAnswer()) throw e
-                // #143: the queue state was read before the app sat in the background. Past the day
-                // cutoff, or once another card falls due, the backend refuses the answer. Uncaught,
-                // this crashed the app, which then reopened on the deck list.
-                Timber.w(e, "Answer refused for a stale queue; reloading")
-                loadCardSuspend()
-                return@enqueueCardAction
             }
-
-            if (rating == CardAnswer.Rating.AGAIN && wasLeech) {
-                val leechMessage: String =
-                    if (queue.topCard.queue.buriedOrSuspended()) {
-                        getApplication<Application>().resources.getString(R.string.leech_suspend_notification)
-                    } else {
-                        getApplication<Application>().resources.getString(R.string.leech_notification)
-                    }
-                _effect.emit(ReviewerEffect.ShowSnackbar(leechMessage))
-            }
-
-            _state.update { it.copy(answerFeedback = AnswerFeedback(rating)) }
-            loadCardSuspend()
+        } catch (e: BackendException) {
+            if (!e.isStaleQueueAnswer()) throw e
+            // #143: the queue state was read before the app sat in the background. Past the day
+            // cutoff, or once another card falls due, the backend refuses the answer. Uncaught,
+            // this crashed the app, which then reopened on the deck list.
+            Timber.w(e, "Answer refused for a stale queue; reloading")
+            loadCard(forceNewPresentation = true)
+            return
         }
+
+        if (rating == CardAnswer.Rating.AGAIN && wasLeech) {
+            val leechMessage: String =
+                if (answer.card.queue.buriedOrSuspended()) {
+                    getApplication<Application>().resources.getString(R.string.leech_suspend_notification)
+                } else {
+                    getApplication<Application>().resources.getString(R.string.leech_notification)
+                }
+            _effect.tryEmit(ReviewerEffect.ShowSnackbar(leechMessage))
+        }
+
+        _state.update { it.copy(answerFeedback = AnswerFeedback(rating)) }
+        loadCard(forceNewPresentation = true)
     }
 
     private fun onAnswerFeedbackShown() {
@@ -980,30 +977,32 @@ class ReviewerViewModel(
     }
 
     private fun unanswerCard() {
-        currentCard ?: return
-        viewModelScope.launch {
+        val displayIndex = (_state.value.phase as? CardPhase.Answer)?.cardDisplayIndex ?: return
+        enqueue {
+            val answer =
+                (_state.value.phase as? CardPhase.Answer)?.takeIf { it.cardDisplayIndex == displayIndex }
+                    ?: return@enqueue
             _state.update {
                 it.copy(
-                    isAnswerShown = false,
+                    phase = CardPhase.Question(answer.cardDisplayIndex, answer.queue),
                     nextTimes = List(4) { "" },
                     chosenAnswer = "",
                 )
             }
-            signalSideShown(CardSide.QUESTION, autoplaysMedia = false)
+            signalSideShown(CardSide.QUESTION, autoplaysMedia = false, token = displayIndex)
         }
     }
 
     private fun toggleMark() {
-        viewModelScope.launch {
-            val card = currentCard ?: return@launch
-            val note =
-                withCol {
-                    card.note(this)
-                }
+        val card = currentCard ?: return
+        enqueue {
+            val note = withCol { card.note(this) }
             try {
                 NoteService.toggleMark(note, handler = this@ReviewerViewModel)
                 val isMarked = NoteService.isMarked(note)
-                _state.update { it.copy(isMarked = isMarked) }
+                if (currentCard?.id == card.id) {
+                    _state.update { it.copy(isMarked = isMarked) }
+                }
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
@@ -1013,39 +1012,40 @@ class ReviewerViewModel(
     }
 
     private fun setFlag(flag: Int) {
-        viewModelScope.launch {
-            val card = currentCard ?: return@launch
+        val card = currentCard ?: return
+        enqueue {
             // Update the in-memory card too: the JS API reads `cardFlag` from it
             card.setUserFlag(flag)
             withCol {
-                this.setUserFlagForCards(listOf(card.id), flag)
+                setUserFlagForCards(listOf(card.id), flag)
             }
-            _state.update { it.copy(flag = flag) }
-        }
-    }
-
-    private fun performCardAction(action: suspend (Card) -> Unit) {
-        val card = currentCard ?: return
-
-        launchCardAction {
-            action(card)
-            loadCardSuspend()
+            val current = currentCard
+            if (current?.id == card.id) {
+                current.setUserFlag(flag)
+                _state.update { it.copy(flag = flag) }
+            }
         }
     }
 
     private fun buryCard() {
-        performCardAction { card ->
-            withCol {
-                this.sched.buryCards(listOf(card.id))
-            }
+        val displayIndex = (_state.value.phase as? CardPhase.Active)?.cardDisplayIndex ?: return
+        enqueue {
+            val active =
+                (_state.value.phase as? CardPhase.Active)?.takeIf { it.cardDisplayIndex == displayIndex }
+                    ?: return@enqueue
+            withCol { sched.buryCards(listOf(active.card.id)) }
+            loadCard(forceNewPresentation = true)
         }
     }
 
     private fun suspendCard() {
-        performCardAction { card ->
-            withCol {
-                this.sched.suspendCards(listOf(card.id))
-            }
+        val displayIndex = (_state.value.phase as? CardPhase.Active)?.cardDisplayIndex ?: return
+        enqueue {
+            val active =
+                (_state.value.phase as? CardPhase.Active)?.takeIf { it.cardDisplayIndex == displayIndex }
+                    ?: return@enqueue
+            withCol { sched.suspendCards(listOf(active.card.id)) }
+            loadCard(forceNewPresentation = true)
         }
     }
 

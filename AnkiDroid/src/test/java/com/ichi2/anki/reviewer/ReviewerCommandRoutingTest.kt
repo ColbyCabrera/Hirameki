@@ -6,13 +6,16 @@ package com.ichi2.anki.reviewer
 import anki.scheduler.CardAnswer.Rating
 import com.ichi2.anki.Flag
 import com.ichi2.anki.cardviewer.ViewerCommand
+import com.ichi2.anki.libanki.sched.CurrentQueueState
+import io.mockk.mockk
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class ReviewerCommandRoutingTest {
-    private val question = ReviewerState(isAnswerShown = false)
-    private val answer = ReviewerState(isAnswerShown = true)
+    private val queue = mockk<CurrentQueueState>(relaxed = true)
+    private val question = ReviewerState(phase = CardPhase.Question(cardDisplayIndex = 1L, queue = queue))
+    private val answer = ReviewerState(phase = CardPhase.Answer(cardDisplayIndex = 1L, queue = queue))
 
     @Test
     fun `show answer shows the answer only on the question side`() {

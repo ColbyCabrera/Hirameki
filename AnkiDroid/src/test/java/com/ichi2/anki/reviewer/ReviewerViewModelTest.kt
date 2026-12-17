@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.cash.turbine.test
 import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.RobolectricTest
+import com.ichi2.anki.libanki.sched.SetDueDateDays
 import com.ichi2.anki.libanki.undoAvailable
 import com.ichi2.anki.servicelayer.NoteService
 import io.mockk.coEvery
@@ -22,8 +23,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.withContext
 import net.ankiweb.rsdroid.BackendException
 import org.hamcrest.MatcherAssert.assertThat
@@ -204,14 +205,14 @@ class ReviewerViewModelTest : RobolectricTest() {
             viewModel.autoAdvanceSignals.test {
                 testScheduler.advanceUntilIdle()
                 advanceRobolectricLooper()
-                assertThat(awaitItem(), equalTo(AutoAdvanceSignal.SideShown(CardSide.QUESTION, waitsForMedia = true)))
-                assertThat(awaitItem(), equalTo(AutoAdvanceSignal.MediaFinished(CardSide.QUESTION)))
+                assertThat(awaitItem(), equalTo(AutoAdvanceSignal.SideShown(CardSide.QUESTION, waitsForMedia = true, token = 1L)))
+                assertThat(awaitItem(), equalTo(AutoAdvanceSignal.MediaFinished(CardSide.QUESTION, token = 1L)))
 
                 viewModel.onEvent(ReviewerEvent.ShowAnswer)
                 testScheduler.advanceUntilIdle()
                 advanceRobolectricLooper()
-                assertThat(awaitItem(), equalTo(AutoAdvanceSignal.SideShown(CardSide.ANSWER, waitsForMedia = true)))
-                assertThat(awaitItem(), equalTo(AutoAdvanceSignal.MediaFinished(CardSide.ANSWER)))
+                assertThat(awaitItem(), equalTo(AutoAdvanceSignal.SideShown(CardSide.ANSWER, waitsForMedia = true, token = 1L)))
+                assertThat(awaitItem(), equalTo(AutoAdvanceSignal.MediaFinished(CardSide.ANSWER, token = 1L)))
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -353,18 +354,20 @@ class ReviewerViewModelTest : RobolectricTest() {
         }
 
     @Test
-    fun `a rating sent while question audio is still stopping is not dropped`() =
+    fun `a rating sent while question audio is still stopping is not dropped and does not wait for audio`() =
         runTest {
             val rated = addBasicNote("Front 1", "Back 1").firstCard().id
             addBasicNote("Front 2", "Back 2")
             val viewModel = viewModelWithAnswerShownWhileAudioStops()
 
             viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD))
-            testScheduler.advanceUntilIdle()
-            advanceRobolectricLooper()
+            testScheduler.runCurrent()
 
+            assertThat("rating completed without waiting for the 1s audio delay", currentTime, equalTo(0L))
             assertThat("the rating was recorded", col.getCard(rated).reps, equalTo(1))
             assertThat("the next card is shown", viewModel.state.value.cardDisplayIndex, equalTo(2L))
+
+            settle()
         }
 
     @Test
@@ -376,49 +379,14 @@ class ReviewerViewModelTest : RobolectricTest() {
             val viewModel = viewModelWithAnswerShownWhileAudioStops()
 
             repeat(2) { viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD)) }
-            testScheduler.advanceUntilIdle()
-            advanceRobolectricLooper()
+            settle()
 
             assertThat("the next card was not graded", col.getCard(next).reps, equalTo(0))
             assertThat("the next card is shown", viewModel.state.value.cardDisplayIndex, equalTo(2L))
         }
 
     @Test
-    fun `a second tap while the next card is mid-load does not grade it unseen`() =
-        runTest {
-            addBasicNote("Front 1", "Back 1")
-            val next = addBasicNote("Front 2", "Back 2").firstCard().id
-            addBasicNote("Front 3", "Back 3")
-            val viewModel = loadedViewModel()
-            viewModel.onEvent(ReviewerEvent.ShowAnswer)
-            settle()
-
-            // Fire a second rating at the exact moment loadCardSuspend has advanced queueState
-            // to the next card, before _state hides the previous card's answer buttons.
-            var firedMidLoad = false
-            val collector =
-                launch(UnconfinedTestDispatcher(testScheduler)) {
-                    viewModel.queueStateFlow.collect { queue ->
-                        if (!firedMidLoad && queue?.topCard?.id == next) {
-                            firedMidLoad = true
-                            assertThat("previous answer is still visible", viewModel.state.value.isAnswerShown, equalTo(true))
-                            assertThat("display index has not advanced yet", viewModel.state.value.cardDisplayIndex, equalTo(1L))
-                            viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD))
-                        }
-                    }
-                }
-
-            viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD))
-            settle()
-            collector.cancel()
-
-            assertThat("the mid-load tap was triggered", firedMidLoad, equalTo(true))
-            assertThat("the next card was not graded unseen", col.getCard(next).reps, equalTo(0))
-            assertThat("the next card is still shown", viewModel.state.value.cardDisplayIndex, equalTo(2L))
-        }
-
-    @Test
-    fun `a rating after unanswer or before showing the answer does not grade the card`() =
+    fun `a rating before showing the answer or after unanswer does not grade the card`() =
         runTest {
             val first = addBasicNote("Front 1", "Back 1").firstCard().id
             addBasicNote("Front 2", "Back 2")
@@ -429,18 +397,161 @@ class ReviewerViewModelTest : RobolectricTest() {
             settle()
             assertThat("card was not graded while answer is hidden", col.getCard(first).reps, equalTo(0))
 
-            // Queued rating cancelled if UnanswerCard runs before show-answer finishes stopping audio
-            val queuedViewModel = viewModelWithAnswerShownWhileAudioStops()
-            queuedViewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD))
-            queuedViewModel.onEvent(ReviewerEvent.UnanswerCard)
+            // UnanswerCard sent before RateCard runs first in FIFO order, so RateCard skips
+            viewModel.onEvent(ReviewerEvent.ShowAnswer)
+            settle()
+            viewModel.onEvent(ReviewerEvent.UnanswerCard)
+            viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD))
             settle()
             assertThat("card was not graded after UnanswerCard", col.getCard(first).reps, equalTo(0))
-            assertThat("card remains on screen", queuedViewModel.state.value.cardDisplayIndex, equalTo(1L))
+            assertThat("answer is hidden", viewModel.state.value.isAnswerShown, equalTo(false))
+            assertThat("card remains on screen", viewModel.state.value.cardDisplayIndex, equalTo(1L))
+        }
+
+    @Test
+    fun `rateCard followed by unanswerCard executes in FIFO order and grades the card`() =
+        runTest {
+            val first = addBasicNote("Front 1", "Back 1").firstCard().id
+            addBasicNote("Front 2", "Back 2")
+            val viewModel = loadedViewModel()
+            viewModel.onEvent(ReviewerEvent.ShowAnswer)
+            settle()
+
+            viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD))
+            viewModel.onEvent(ReviewerEvent.UnanswerCard)
+            settle()
+
+            assertThat("first card was graded", col.getCard(first).reps, equalTo(1))
+            assertThat("next card is shown", viewModel.state.value.cardDisplayIndex, equalTo(2L))
+        }
+
+    @Test
+    fun `reload or tag update queued before a stale rating prevents grading`() =
+        runTest {
+            val first = addBasicNote("Front 1", "Back 1").firstCard().id
+            addBasicNote("Front 2", "Back 2")
+            val viewModel = loadedViewModel()
+            viewModel.onEvent(ReviewerEvent.ShowAnswer)
+            settle()
+
+            viewModel.updateNoteTags(setOf("updated_tag"))
+            viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD))
+            settle()
+
+            assertThat("stale rating after tag reload was skipped", col.getCard(first).reps, equalTo(0))
+            assertThat(
+                "tag update persisted",
+                col
+                    .getCard(first)
+                    .note(col)
+                    .tags
+                    .contains("updated_tag"),
+                equalTo(true),
+            )
+            assertThat("card stayed on same display index", viewModel.state.value.cardDisplayIndex, equalTo(1L))
+            assertThat("answer is hidden after reload", viewModel.state.value.isAnswerShown, equalTo(false))
+        }
+
+    @Test
+    fun `finishing the final card clears answer state and allows undo without stalling`() =
+        runTest {
+            val only = addBasicNote("Front 1", "Back 1").firstCard().id
+            val viewModel = loadedViewModel()
+            viewModel.onEvent(ReviewerEvent.ShowAnswer)
+            settle()
+
+            // No _effect collector attached: actor must still finish cleanly with non-torn state
+            // EASY graduates a new card out of today's queue (GOOD keeps it in learning).
+            viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.EASY))
+            settle()
+
+            val finished = viewModel.state.value
+            assertThat("phase is Finished", finished.phase, equalTo(CardPhase.Finished))
+            assertThat("isFinished is true", finished.isFinished, equalTo(true))
+            assertThat("isAnswerShown is cleared", finished.isAnswerShown, equalTo(false))
+            assertThat("currentCard is null", viewModel.currentCard, equalTo(null))
+            assertThat("currentQueueState is null", viewModel.currentQueueState, equalTo(null))
+
+            // Reloading while already finished must not re-emit NavigateToDeckPicker
+            viewModel.effect.test {
+                viewModel.onEvent(ReviewerEvent.ReloadCard)
+                settle()
+                expectNoEvents()
+            }
+
+            // Undo from Finished still restores the card with a strictly higher display index
+            viewModel.onEvent(ReviewerEvent.Undo)
+            settle()
+            assertThat("review resumed after undo", viewModel.state.value.isFinished, equalTo(false))
+            assertThat("original card restored", viewModel.currentCard?.id, equalTo(only))
+            assertThat("display index advanced past 1", viewModel.state.value.cardDisplayIndex, equalTo(2L))
+        }
+
+    @Test
+    fun `reloading after set due date moves card out of queue shows the next leading card`() =
+        runTest {
+            val card1 = addBasicNote("Front 1", "Back 1").firstCard().id
+            val card2 = addBasicNote("Front 2", "Back 2").firstCard().id
+            val card3 = addBasicNote("Front 3", "Back 3").firstCard().id
+            val viewModel = loadedViewModel()
+            assertThat("starts on card 1", viewModel.currentCard?.id, equalTo(card1))
+
+            // #285: move card 1 out of today's queue via Set Due Date, then reload via both
+            // the opExecuted path (loadCardSuspend) and SetDueDateConfirmed
+            col.sched.setDueDate(listOf(card1), SetDueDateDays("5"))
+            viewModel.loadCardSuspend()
+            viewModel.onEvent(ReviewerEvent.SetDueDateConfirmed(1))
+            settle()
+
+            assertThat("card 2 is now displayed", viewModel.currentCard?.id, equalTo(card2))
+            assertThat("display index incremented once for the new card", viewModel.state.value.cardDisplayIndex, equalTo(2L))
+
+            viewModel.onEvent(ReviewerEvent.ShowAnswer)
+            settle()
+            viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD))
+            settle()
+
+            assertThat("card 2 (the displayed card) was graded", col.getCard(card2).reps, equalTo(1))
+            assertThat("card 1 was not graded", col.getCard(card1).reps, equalTo(0))
+            assertThat("card 3 is now displayed and untouched", viewModel.currentCard?.id, equalTo(card3))
+            assertThat("card 3 was not graded", col.getCard(card3).reps, equalTo(0))
+        }
+
+    @Test
+    fun `reloading after moving the only card out of queue finishes review`() =
+        runTest {
+            val only = addBasicNote("Front 1", "Back 1").firstCard().id
+            val viewModel = loadedViewModel()
+
+            col.sched.setDueDate(listOf(only), SetDueDateDays("5"))
+            viewModel.onEvent(ReviewerEvent.SetDueDateConfirmed(1))
+            settle()
+
+            assertThat("review finished when queue became empty", viewModel.state.value.isFinished, equalTo(true))
+            assertThat("no stale card remains", viewModel.currentCard, equalTo(null))
+        }
+
+    @Test
+    fun `same-card reload retains cardDisplayIndex and study timer`() =
+        runTest {
+            addBasicNote("Front 1", "Back 1")
+            val viewModel = loadedViewModel()
+            val originalTimerStarted = viewModel.currentCard!!.timerStarted
+
+            viewModel.currentCard!!.timerStarted = originalTimerStarted - 5_000L
+            val expectedTimerStarted = viewModel.currentCard!!.timerStarted
+
+            viewModel.loadCardSuspend()
+            viewModel.onEvent(ReviewerEvent.ReloadCard)
+            settle()
+
+            assertThat("cardDisplayIndex retained on same-card reload", viewModel.state.value.cardDisplayIndex, equalTo(1L))
+            assertThat("timerStarted preserved on same-card reload", viewModel.currentCard!!.timerStarted, equalTo(expectedTimerStarted))
         }
 
     /**
      * Shows the answer while the question's audio is slow to stop (as `MediaPlayer.prepare()` can
-     * be), leaving the show-answer action in flight after the answer buttons appear (#284).
+     * be), leaving the question's playback job still stopping after the answer buttons appear (#284).
      */
     private fun TestScope.viewModelWithAnswerShownWhileAudioStops(): ReviewerViewModel {
         val testDispatcher = StandardTestDispatcher(testScheduler)
@@ -809,7 +920,7 @@ class ReviewerViewModelTest : RobolectricTest() {
             val viewModel = loadedViewModel()
             viewModel.onEvent(ReviewerEvent.ShowAnswer)
             settle()
-            val stale = viewModel.queueStateFlow.value!!
+            val stale = viewModel.currentQueueState!!
 
             // #143: the card changes while the app is in the background, as after a day cutoff
             col.sched.answerCard(col.sched.currentQueueState()!!, anki.scheduler.CardAnswer.Rating.GOOD)
@@ -836,7 +947,7 @@ class ReviewerViewModelTest : RobolectricTest() {
             val viewModel = loadedViewModel()
             viewModel.onEvent(ReviewerEvent.ShowAnswer)
             settle()
-            val stale = viewModel.queueStateFlow.value!!
+            val stale = viewModel.currentQueueState!!
             val shownCardId = stale.topCard.id
 
             // another card now leads the backend's queue, as when a learning card falls due while

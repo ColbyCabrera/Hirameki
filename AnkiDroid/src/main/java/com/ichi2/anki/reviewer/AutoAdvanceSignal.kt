@@ -8,10 +8,12 @@ sealed interface AutoAdvanceSignal {
     data class SideShown(
         val side: CardSide,
         val waitsForMedia: Boolean,
+        val token: Long = 0L,
     ) : AutoAdvanceSignal
 
     data class MediaFinished(
         val side: CardSide,
+        val token: Long = 0L,
     ) : AutoAdvanceSignal
 }
 
@@ -29,8 +31,10 @@ class AutoAdvanceSignalHandler(
             }
             is AutoAdvanceSignal.MediaFinished -> {
                 val shown = shown ?: return
-                // a cancelled playback reports the side it was playing, which may no longer be shown
-                if (shown.waitsForMedia && shown.side == signal.side) automaticAnswer().scheduleFor(signal.side)
+                // a cancelled playback reports the side/token it was playing, which may no longer be shown
+                if (shown.waitsForMedia && shown.side == signal.side && shown.token == signal.token) {
+                    automaticAnswer().scheduleFor(signal.side)
+                }
             }
         }
     }
