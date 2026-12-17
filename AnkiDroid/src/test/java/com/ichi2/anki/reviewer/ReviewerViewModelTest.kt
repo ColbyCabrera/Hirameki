@@ -337,6 +337,10 @@ class ReviewerViewModelTest : RobolectricTest() {
                 equalTo(1L),
             )
 
+            viewModel.onEvent(ReviewerEvent.ShowAnswer)
+            testScheduler.advanceUntilIdle()
+            advanceRobolectricLooper()
+
             viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.EASY))
             testScheduler.advanceUntilIdle()
             advanceRobolectricLooper()
@@ -413,6 +417,27 @@ class ReviewerViewModelTest : RobolectricTest() {
             assertThat("the next card is still shown", viewModel.state.value.cardDisplayIndex, equalTo(2L))
         }
 
+    @Test
+    fun `a rating after unanswer or before showing the answer does not grade the card`() =
+        runTest {
+            val first = addBasicNote("Front 1", "Back 1").firstCard().id
+            addBasicNote("Front 2", "Back 2")
+            val viewModel = loadedViewModel()
+
+            // Stale tap arriving when answer is not shown (e.g. before Compose recomposes on card change)
+            viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD))
+            settle()
+            assertThat("card was not graded while answer is hidden", col.getCard(first).reps, equalTo(0))
+
+            // Queued rating cancelled if UnanswerCard runs before show-answer finishes stopping audio
+            val queuedViewModel = viewModelWithAnswerShownWhileAudioStops()
+            queuedViewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.GOOD))
+            queuedViewModel.onEvent(ReviewerEvent.UnanswerCard)
+            settle()
+            assertThat("card was not graded after UnanswerCard", col.getCard(first).reps, equalTo(0))
+            assertThat("card remains on screen", queuedViewModel.state.value.cardDisplayIndex, equalTo(1L))
+        }
+
     /**
      * Shows the answer while the question's audio is slow to stop (as `MediaPlayer.prepare()` can
      * be), leaving the show-answer action in flight after the answer buttons appear (#284).
@@ -449,6 +474,9 @@ class ReviewerViewModelTest : RobolectricTest() {
             )
 
             // Rating AGAIN keeps the same card in the learning queue
+            viewModel.onEvent(ReviewerEvent.ShowAnswer)
+            testScheduler.advanceUntilIdle()
+            advanceRobolectricLooper()
             viewModel.onEvent(ReviewerEvent.RateCard(anki.scheduler.CardAnswer.Rating.AGAIN))
             testScheduler.advanceUntilIdle()
             advanceRobolectricLooper()
