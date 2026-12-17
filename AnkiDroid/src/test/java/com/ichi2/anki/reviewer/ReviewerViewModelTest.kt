@@ -549,6 +549,28 @@ class ReviewerViewModelTest : RobolectricTest() {
             assertThat("timerStarted preserved on same-card reload", viewModel.currentCard!!.timerStarted, equalTo(expectedTimerStarted))
         }
 
+    @Test
+    fun `same-card startup refresh preserves in-flight question autoplay and auto-advance wait`() =
+        runTest {
+            addBasicNote("Front [sound:front.mp3]", "Back")
+            val testDispatcher = StandardTestDispatcher(testScheduler)
+            val viewModel = ReviewerViewModel(ApplicationProvider.getApplicationContext(), testDispatcher)
+            settle()
+
+            val inFlightQuestionAudio = launch(testDispatcher) { delay(5_000) }
+            viewModel.cardMediaPlayer.playAvTagsJob = inFlightQuestionAudio
+
+            viewModel.autoAdvanceSignals.test {
+                val refreshJob = launch { viewModel.loadCardSuspend() }
+                testScheduler.runCurrent()
+                refreshJob.join()
+
+                assertThat("startup refresh did not cancel question audio", inFlightQuestionAudio.isCancelled, equalTo(false))
+                expectNoEvents()
+            }
+            inFlightQuestionAudio.cancel()
+        }
+
     /**
      * Shows the answer while the question's audio is slow to stop (as `MediaPlayer.prepare()` can
      * be), leaving the question's playback job still stopping after the answer buttons appear (#284).

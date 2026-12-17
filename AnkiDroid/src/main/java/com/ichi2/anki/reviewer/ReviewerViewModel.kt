@@ -648,14 +648,14 @@ class ReviewerViewModel(
 
     fun updateNoteTags(newTags: Set<String>) {
         val card = currentCard ?: return
-        _currentNoteTags.value = newTags
-        _showTagsDialog.value = false
         enqueue {
             withCol {
                 val note = card.note(this)
                 note.setTagsFromStr(this, newTags.joinToString(" "))
                 updateNote(note)
             }
+            _currentNoteTags.value = newTags
+            _showTagsDialog.value = false
             // Reload card to update UI (e.g., marked state if "marked" tag changed)
             loadCard(forceNewPresentation = false)
         }
@@ -771,11 +771,17 @@ class ReviewerViewModel(
             cardActions.trySend {
                 try {
                     loadCard(forceNewPresentation = false)
-                } finally {
                     done.complete(Unit)
+                } catch (e: Throwable) {
+                    done.completeExceptionally(e)
+                    throw e
                 }
             }
-        if (sent.isSuccess) done.await()
+        if (sent.isSuccess) {
+            done.await()
+        } else {
+            done.cancel()
+        }
     }
 
     private data class PreparedCard(
@@ -839,11 +845,23 @@ class ReviewerViewModel(
         if (isSameCardReload) {
             card.timerStarted = previousActive.card.timerStarted
         }
+        // Keep in-flight question audio and auto-advance wait intact when a same-card refresh
+        // (e.g. Reviewer.onCollectionLoaded right after init) finds unchanged Question media.
+        val preservePlayback =
+            isSameCardReload &&
+                previousActive is CardPhase.Question &&
+                cardMediaPlayer.hasSameMedia(
+                    prepared.questionAvTags,
+                    prepared.answerAvTags,
+                    prepared.soundConfig,
+                )
 
         clearPendingJavascriptCommands()
         val displayIndex = if (isSameCardReload) previousActive.cardDisplayIndex else ++nextDisplayIndex
         autoAdvanceWaitsForAudio = prepared.waitForAudio
-        cardMediaPlayer.setCardMedia(prepared.questionAvTags, prepared.answerAvTags, prepared.soundConfig)
+        if (!preservePlayback) {
+            cardMediaPlayer.setCardMedia(prepared.questionAvTags, prepared.answerAvTags, prepared.soundConfig)
+        }
 
         _state.update {
             it.copy(
@@ -869,9 +887,11 @@ class ReviewerViewModel(
         }
 
         queue.timeboxReached?.let { _effect.tryEmit(ReviewerEffect.ShowTimeboxReachedDialog(it)) }
-        signalSideShown(CardSide.QUESTION, autoplaysMedia = !isSameCardReload, token = displayIndex)
-        if (!isSameCardReload) {
-            cardMediaPlayer.enqueueAutoplay(CardSide.QUESTION, token = displayIndex)
+        if (!preservePlayback) {
+            signalSideShown(CardSide.QUESTION, autoplaysMedia = !isSameCardReload, token = displayIndex)
+            if (!isSameCardReload) {
+                cardMediaPlayer.enqueueAutoplay(CardSide.QUESTION, token = displayIndex)
+            }
         }
     }
 
