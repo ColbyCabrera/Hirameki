@@ -134,19 +134,6 @@ open class Reviewer :
     }
     private var prefFullscreenReview = false
 
-    // A flag that determines if the SchedulingStates in CurrentQueueState are
-    // safe to persist in the database when answering a card. This is used to
-    // ensure that the custom JS scheduler has persisted its SchedulingStates
-    // back to the Reviewer before we save it to the database. If the custom
-    // scheduler has not been configured, then it is safe to immediately set
-    // this to true.
-    //
-    // This flag should be set to false when we show the front of the card
-    // and only set to true once we know the custom scheduler has finished its
-    // execution. Or set to true immediately if the custom scheduler has not
-    // been configured
-    private var statesMutated = false
-
     private val voicePlaybackViewModel: VoicePlaybackViewModel by viewModels()
 
     // ETA
@@ -973,15 +960,6 @@ open class Reviewer :
         viewModel.loadCardSuspend()
     }
 
-    override suspend fun answerCardInner(rating: Rating) {
-        val state = queueState ?: return
-        val card = currentCard ?: return
-        Timber.d("answerCardInner: ${card.id} $rating")
-        undoableOp(this) {
-            sched.answerCard(state, rating)
-        }
-    }
-
     private suspend fun dealWithTimeBox(timebox: Collection.TimeboxReached) {
         val nCards = timebox.reps
         val nMins = timebox.secs / 60
@@ -1008,12 +986,6 @@ open class Reviewer :
         }
     }
 
-    override fun displayCardQuestion() {
-        statesMutated = false
-        // show timer, if activated in the deck's preferences
-        super.displayCardQuestion()
-    }
-
     override fun flipOrAnswerCard(cardOrdinal: Rating) {
         if (viewModel.state.value.isAnswerShown) {
             viewModel.onEvent(ReviewerEvent.RateCard(cardOrdinal))
@@ -1033,10 +1005,7 @@ open class Reviewer :
 
     private fun runStateMutationHook() {
         val state = queueState ?: return
-        if (state.customSchedulingJs.isEmpty()) {
-            statesMutated = true
-            return
-        }
+        if (state.customSchedulingJs.isEmpty()) return
         val key = customSchedulingKey
         val js = state.customSchedulingJs
         webView?.evaluateJavascript(
@@ -1044,18 +1013,8 @@ open class Reviewer :
         anki.mutateNextCardStates('$key', async (states, customData, ctx) => { $js })
             .catch(err => { console.log(err); window.location.href = "state-mutation-error:"; });
 """,
-        ) { result ->
-            if ("null" == result) {
-                // eval failed, usually a syntax error
-                // Note, we get "null" (string) and not null
-                statesMutated = true
-            }
-        }
-    }
-
-    override fun onStateMutationError() {
-        super.onStateMutationError()
-        statesMutated = true
+            null,
+        )
     }
 
     override fun onStop() {
@@ -1184,16 +1143,11 @@ open class Reviewer :
     }
 
     private fun setSchedulingStates(bytes: ByteArray): ByteArray {
-        val state = queueState
-        if (state == null) {
-            statesMutated = true
-            return ByteArray(0)
-        }
+        val state = queueState ?: return ByteArray(0)
         val req = SetSchedulingStatesRequest.parseFrom(bytes)
         if (req.key == customSchedulingKey) {
             state.states = req.states
         }
-        statesMutated = true
         return ByteArray(0)
     }
 

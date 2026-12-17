@@ -335,6 +335,21 @@ class CardMediaPlayerTest : JvmTest() {
             gate.complete(Unit)
             testScheduler.advanceUntilIdle()
             assertThat("replay fired a single completion once finished", completions, equalTo(listOf(CardSide.QUESTION to 1L)))
+
+            // Tapping an inline clip mid-autoplay suppresses the cancelled autoplay and completes once the clip ends
+            completions.clear()
+            val singleClipGate = CompletableDeferred<Unit>()
+            coEvery { tagPlayer.play(SoundOrVideoTag("q.mp3"), any()) } coAnswers { singleClipGate.await() }
+
+            cardMediaPlayer.enqueueAutoplay(CardSide.QUESTION, token = 2L)
+            testScheduler.runCurrent()
+            cardMediaPlayer.enqueuePlayAt(CardSide.QUESTION, index = 0, completionSide = CardSide.QUESTION, token = 2L)
+            testScheduler.runCurrent()
+            assertThat("inline clip superseding autoplay emitted no premature completion", completions.isEmpty(), equalTo(true))
+
+            singleClipGate.complete(Unit)
+            testScheduler.advanceUntilIdle()
+            assertThat("inline clip resolved auto-advance wait once finished", completions, equalTo(listOf(CardSide.QUESTION to 2L)))
         }
 
     @Test

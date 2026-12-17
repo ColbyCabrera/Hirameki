@@ -428,6 +428,8 @@ class ReviewerViewModel(
                     throw e
                 } catch (e: Exception) {
                     Timber.e(e, "Reviewer card action failed")
+                    val message = getApplication<Application>().getString(R.string.something_wrong)
+                    _effect.tryEmit(ReviewerEffect.ShowSnackbar(message))
                 }
             }
         }
@@ -585,7 +587,6 @@ class ReviewerViewModel(
     fun confirmDeleteNote(cardId: CardId? = currentCard?.id) {
         val targetCardId = cardId ?: return
         enqueue {
-            cardMediaPlayer.stop()
             val deletedCount =
                 undoableOp(this@ReviewerViewModel) {
                     removeNotes(cardIds = listOf(targetCardId))
@@ -756,14 +757,15 @@ class ReviewerViewModel(
         side: String,
         index: Int,
     ) {
-        if (_state.value.phase !is CardPhase.Active) return
+        val active = _state.value.phase as? CardPhase.Active ?: return
         val cardSide =
             when (side) {
                 "q" -> CardSide.QUESTION
                 "a" -> CardSide.ANSWER
                 else -> return
             }
-        cardMediaPlayer.enqueuePlayAt(cardSide, index)
+        val shownSide = if (active is CardPhase.Answer) CardSide.ANSWER else CardSide.QUESTION
+        cardMediaPlayer.enqueuePlayAt(cardSide, index, completionSide = shownSide, token = active.cardDisplayIndex)
     }
 
     private fun reloadCard() = enqueue { loadCard(forceNewPresentation = false) }
