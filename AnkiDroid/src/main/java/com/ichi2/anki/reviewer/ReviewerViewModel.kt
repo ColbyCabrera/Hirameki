@@ -34,6 +34,7 @@ import com.ichi2.anki.libanki.AvTag
 import com.ichi2.anki.libanki.Card
 import com.ichi2.anki.libanki.CardId
 import com.ichi2.anki.libanki.Collection
+import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.libanki.Sound
 import com.ichi2.anki.libanki.Tags
 import com.ichi2.anki.libanki.TemplateManager.TemplateRenderContext.TemplateRenderOutput
@@ -51,9 +52,7 @@ import com.ichi2.anki.reviewer.card.CardDisplay
 import com.ichi2.anki.servicelayer.NoteService
 import com.ichi2.anki.utils.CollectionPreferences
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,6 +106,8 @@ sealed interface CardPhase {
 
 data class ReviewerState(
     val phase: CardPhase = CardPhase.Loading,
+    val deckId: DeckId? = null,
+    val autoAdvanceSettings: AutomaticAnswerSettings? = null,
     val newCount: Int = 0,
     val learnCount: Int = 0,
     val reviewCount: Int = 0,
@@ -125,7 +126,6 @@ data class ReviewerState(
     val isMediaAutoplayEnabled: Boolean = false,
     val mediaDirectory: File? = null,
     val isWhiteboardEnabled: Boolean = false,
-    val isVoicePlaybackEnabled: Boolean = false,
     val mediaError: MediaError? = null,
     val answerButtonsAppearance: AnswerButtonsAppearance = AnswerButtonsAppearance(),
 ) {
@@ -213,10 +213,6 @@ sealed class ReviewerEvent {
 
     object ToggleVoicePlayback : ReviewerEvent()
 
-    data class OnVoicePlaybackStateChanged(
-        val enabled: Boolean,
-    ) : ReviewerEvent()
-
     object DeckOptions : ReviewerEvent()
 
     object MediaErrorHandled : ReviewerEvent()
@@ -236,8 +232,6 @@ sealed class ReviewerEffect {
         val cardId: CardId,
     ) : ReviewerEffect()
 
-    object NavigateToDeckPicker : ReviewerEffect()
-
     data class ShowSnackbar(
         val message: String,
     ) : ReviewerEffect()
@@ -247,10 +241,6 @@ sealed class ReviewerEffect {
     object ToggleWhiteboard : ReviewerEffect()
 
     data class ShowDeleteNoteDialog(
-        val card: Card,
-    ) : ReviewerEffect()
-
-    data class ReplayMedia(
         val card: Card,
     ) : ReviewerEffect()
 
@@ -293,6 +283,7 @@ internal fun BackendException.isStaleQueueAnswer(): Boolean {
 class ReviewerViewModel(
     app: Application,
     private val dispatcher: CoroutineDispatcher = ioDispatcher,
+    private val initialDeckId: DeckId? = null,
 ) : AndroidViewModel(app),
     PostRequestHandler {
     var jsApi: com.ichi2.anki.AnkiDroidJsAPI? = null
@@ -419,7 +410,7 @@ class ReviewerViewModel(
         )
     }
 
-    private val actorJob: Job =
+    init {
         viewModelScope.launch(dispatcher) {
             for (action in cardActions) {
                 try {
@@ -433,8 +424,6 @@ class ReviewerViewModel(
                 }
             }
         }
-
-    init {
         onEvent(ReviewerEvent.LoadInitialCard)
     }
 
@@ -508,7 +497,12 @@ class ReviewerViewModel(
             is ReviewerEvent.RateCard -> rateCard(event.rating)
             is ReviewerEvent.LoadInitialCard ->
                 enqueue {
-                    withCol { startTimebox() }
+                    withCol {
+                        if (initialDeckId != null && decks.getLegacy(initialDeckId) != null) {
+                            decks.select(initialDeckId)
+                        }
+                        startTimebox()
+                    }
                     loadCard(forceNewPresentation = true)
                 }
 
@@ -532,7 +526,6 @@ class ReviewerViewModel(
             is ReviewerEvent.SetDueDateConfirmed -> setDueDateConfirmed(event.count)
             is ReviewerEvent.ReplayMedia -> replayMedia()
             is ReviewerEvent.ToggleVoicePlayback -> toggleVoicePlayback()
-            is ReviewerEvent.OnVoicePlaybackStateChanged -> onVoicePlaybackStateChanged(event.enabled)
             is ReviewerEvent.DeckOptions -> deckOptions()
             is ReviewerEvent.MediaErrorHandled -> onMediaErrorHandled()
             is ReviewerEvent.AnswerFeedbackShown -> onAnswerFeedbackShown()
@@ -547,10 +540,6 @@ class ReviewerViewModel(
 
     private fun deckOptions() {
         _effect.tryEmit(ReviewerEffect.NavigateToDeckOptions)
-    }
-
-    private fun onVoicePlaybackStateChanged(enabled: Boolean) {
-        _state.update { it.copy(isVoicePlaybackEnabled = enabled) }
     }
 
     private fun toggleVoicePlayback() {
@@ -774,36 +763,9 @@ class ReviewerViewModel(
         _state.update { it.copy(typedAnswer = newText) }
     }
 
-    /**
-     * Refreshes the displayed card from the queue on the actor and suspends until complete.
-     * Used by [com.ichi2.anki.Reviewer.updateCurrentCard] on external collection mutations; keeps
-     * [ReviewerState.cardDisplayIndex] when the same card still leads the queue (#285).
-     */
-    internal suspend fun loadCardSuspend() {
-        val done = CompletableDeferred<Unit>()
-        val onActorStopped = actorJob.invokeOnCompletion { done.cancel() }
-        try {
-            val sent =
-                cardActions.trySend {
-                    try {
-                        loadCard(forceNewPresentation = false)
-                        done.complete(Unit)
-                    } catch (e: Throwable) {
-                        done.completeExceptionally(e)
-                        throw e
-                    }
-                }
-            if (sent.isSuccess) {
-                done.await()
-            } else {
-                done.cancel()
-            }
-        } finally {
-            onActorStopped.dispose()
-        }
-    }
-
     private data class PreparedCard(
+        val selectedDeckId: DeckId,
+        val autoAdvanceSettings: AutomaticAnswerSettings,
         val queue: CurrentQueueState,
         val questionHtml: String,
         val answerHtml: String,
@@ -838,6 +800,8 @@ class ReviewerViewModel(
                         CardSoundConfig.create(this, card)
                     }
                 PreparedCard(
+                    selectedDeckId = decks.selected(),
+                    autoAdvanceSettings = AutomaticAnswerSettings.queryOptions(this, card.did),
                     queue = queue,
                     questionHtml = processHtml(questionHtml, renderOutput, this, showAudioPlayButtons),
                     answerHtml = processHtml(answerHtml, renderOutput, this, showAudioPlayButtons),
@@ -873,6 +837,8 @@ class ReviewerViewModel(
         _state.update {
             it.copy(
                 phase = CardPhase.Question(displayIndex, queue),
+                deckId = prepared.selectedDeckId,
+                autoAdvanceSettings = prepared.autoAdvanceSettings,
                 mediaError = null,
                 newCount = queue.counts.new,
                 learnCount = queue.counts.lrn,
@@ -901,7 +867,6 @@ class ReviewerViewModel(
     }
 
     private fun publishFinished() {
-        val wasFinished = _state.value.phase is CardPhase.Finished
         cardMediaPlayer.stop()
         clearPendingJavascriptCommands()
         _state.update {
@@ -915,9 +880,6 @@ class ReviewerViewModel(
                 typedAnswer = "",
                 isMediaAutoplayEnabled = false,
             )
-        }
-        if (!wasFinished) {
-            _effect.tryEmit(ReviewerEffect.NavigateToDeckPicker)
         }
     }
 
@@ -1061,12 +1023,15 @@ class ReviewerViewModel(
     }
 
     companion object {
-        fun factory(dispatcher: CoroutineDispatcher = ioDispatcher): ViewModelProvider.Factory =
+        fun factory(
+            dispatcher: CoroutineDispatcher = ioDispatcher,
+            initialDeckId: DeckId? = null,
+        ): ViewModelProvider.Factory =
             viewModelFactory {
                 initializer {
                     val application =
                         checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY])
-                    ReviewerViewModel(application, dispatcher)
+                    ReviewerViewModel(application, dispatcher, initialDeckId)
                 }
             }
     }

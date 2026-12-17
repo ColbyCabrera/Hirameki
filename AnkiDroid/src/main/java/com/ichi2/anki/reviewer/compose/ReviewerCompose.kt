@@ -79,8 +79,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.withResumed
 import anki.scheduler.CardAnswer
 import com.ichi2.anim.ActivityTransitionAnimation
 import com.ichi2.anki.AnkiActivity
@@ -223,6 +225,8 @@ fun ReviewerContent(
     val deckTags by viewModel.deckTags.collectAsStateWithLifecycle()
     val filterByDeck by viewModel.filterByDeck.collectAsStateWithLifecycle()
     val javascriptCommands by viewModel.evalCommand.collectAsStateWithLifecycle()
+    val isVoicePlaybackVisible by voicePlaybackViewModel?.isVisible?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(false) }
 
     // Load whiteboard state when first enabled
     // Capture isDarkMode once to prevent re-loading state on system theme changes
@@ -234,21 +238,27 @@ fun ReviewerContent(
         }
     }
 
-    // Reset whiteboard on card transitions; guarded with rememberSaveable to prevent
-    // wiping the user's sketch on configuration changes (e.g. screen rotation)
+    // Reset whiteboard and discard voice recordings on card transitions; guarded with
+    // rememberSaveable to prevent wiping state on configuration changes (e.g. screen rotation)
     var lastHandledCardIndex by rememberSaveable { mutableLongStateOf(-1L) }
     LaunchedEffect(state.cardDisplayIndex) {
         if (lastHandledCardIndex != -1L && state.cardDisplayIndex != lastHandledCardIndex) {
             whiteboardViewModel?.reset()
+            voicePlaybackViewModel?.discardRecording()
         }
         lastHandledCardIndex = state.cardDisplayIndex
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     val editCardLauncher =
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.StartActivityForResult(),
         ) {
-            viewModel.onEvent(ReviewerEvent.ReloadCard)
+            scope.launch {
+                lifecycleOwner.lifecycle.withResumed {
+                    viewModel.onEvent(ReviewerEvent.ReloadCard)
+                }
+            }
         }
 
     LaunchedEffect(Unit) {
@@ -504,23 +514,20 @@ fun ReviewerContent(
                     }
 
                     // Voice Playback Toolbar
-                    if (state.isVoicePlaybackEnabled && voicePlaybackViewModel != null) {
-                        val voicePlaybackIsVisible by voicePlaybackViewModel.isVisible.collectAsStateWithLifecycle()
-                        if (voicePlaybackIsVisible) {
-                            VoicePlaybackToolbar(
-                                viewModel = voicePlaybackViewModel,
-                                onToggleRecording = {
-                                    voicePlaybackViewModel.toggleRecording(currentContext)
-                                },
-                                onDismiss = {
-                                    viewModel.onEvent(ReviewerEvent.ToggleVoicePlayback)
-                                },
-                                modifier =
-                                    Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .padding(bottom = answerBarOverCard + VoicePlaybackToolbarGap),
-                            )
-                        }
+                    if (isVoicePlaybackVisible && voicePlaybackViewModel != null) {
+                        VoicePlaybackToolbar(
+                            viewModel = voicePlaybackViewModel,
+                            onToggleRecording = {
+                                voicePlaybackViewModel.toggleRecording(currentContext)
+                            },
+                            onDismiss = {
+                                viewModel.onEvent(ReviewerEvent.ToggleVoicePlayback)
+                            },
+                            modifier =
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = answerBarOverCard + VoicePlaybackToolbarGap),
+                        )
                     }
 
                     if (appearance.isDocked) {
@@ -574,7 +581,7 @@ fun ReviewerContent(
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 val menuOptions =
-                    remember(state.isWhiteboardEnabled, state.isVoicePlaybackEnabled) {
+                    remember(state.isWhiteboardEnabled, isVoicePlaybackVisible) {
                         listOf(
                             Triple(R.string.undo, Icons.AutoMirrored.Filled.Undo) {
                                 viewModel.onEvent(ReviewerEvent.Undo)
@@ -607,7 +614,7 @@ fun ReviewerContent(
                                 viewModel.onEvent(ReviewerEvent.ReplayMedia)
                             },
                             Triple(
-                                if (state.isVoicePlaybackEnabled) {
+                                if (isVoicePlaybackVisible) {
                                     R.string.menu_disable_voice_playback
                                 } else {
                                     R.string.menu_enable_voice_playback

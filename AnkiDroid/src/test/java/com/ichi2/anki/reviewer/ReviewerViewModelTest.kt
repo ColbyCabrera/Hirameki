@@ -472,10 +472,11 @@ class ReviewerViewModelTest : RobolectricTest() {
             assertThat("currentCard is null", viewModel.currentCard, equalTo(null))
             assertThat("currentQueueState is null", viewModel.currentQueueState, equalTo(null))
 
-            // Reloading while already finished must not re-emit NavigateToDeckPicker
+            // Reloading while already finished keeps phase Finished without emitting effects
             viewModel.effect.test {
                 viewModel.onEvent(ReviewerEvent.ReloadCard)
                 settle()
+                assertThat("remains Finished", viewModel.state.value.phase, equalTo(CardPhase.Finished))
                 expectNoEvents()
             }
 
@@ -497,9 +498,9 @@ class ReviewerViewModelTest : RobolectricTest() {
             assertThat("starts on card 1", viewModel.currentCard?.id, equalTo(card1))
 
             // #285: move card 1 out of today's queue via Set Due Date, then reload via both
-            // the opExecuted path (loadCardSuspend) and SetDueDateConfirmed
+            // ReloadCard (opExecuted path) and SetDueDateConfirmed
             col.sched.setDueDate(listOf(card1), SetDueDateDays("5"))
-            viewModel.loadCardSuspend()
+            viewModel.onEvent(ReviewerEvent.ReloadCard)
             viewModel.onEvent(ReviewerEvent.SetDueDateConfirmed(1))
             settle()
 
@@ -541,7 +542,7 @@ class ReviewerViewModelTest : RobolectricTest() {
             viewModel.currentCard!!.timerStarted = originalTimerStarted - 5_000L
             val expectedTimerStarted = viewModel.currentCard!!.timerStarted
 
-            viewModel.loadCardSuspend()
+            viewModel.onEvent(ReviewerEvent.ReloadCard)
             viewModel.onEvent(ReviewerEvent.ReloadCard)
             settle()
 
@@ -647,16 +648,27 @@ class ReviewerViewModelTest : RobolectricTest() {
         }
 
     @Test
-    fun `voice playback state is updated via event`() =
+    fun `initialDeckId selects target deck before loading first card`() =
         runTest {
-            addBasicNote()
-            val viewModel = ReviewerViewModel(ApplicationProvider.getApplicationContext())
-            advanceRobolectricLooper()
+            addBasicNote("Default Deck Front", "Back")
+            val otherDeckId = addDeck("OtherDeck")
+            val otherCardId =
+                addBasicNote(
+                    "Other Deck Front",
+                    "Back",
+                ).firstCard().apply { did = otherDeckId }.also { col.updateCard(it) }.id
 
-            viewModel.onEvent(ReviewerEvent.OnVoicePlaybackStateChanged(true))
+            val viewModel =
+                ReviewerViewModel(
+                    ApplicationProvider.getApplicationContext(),
+                    StandardTestDispatcher(testScheduler),
+                    initialDeckId = otherDeckId,
+                )
+            settle()
 
-            val state = viewModel.state.first()
-            assertThat("Voice playback should be enabled", state.isVoicePlaybackEnabled, equalTo(true))
+            assertThat("selected deck switched to initialDeckId", col.decks.selected(), equalTo(otherDeckId))
+            assertThat("state deckId matches selected deck", viewModel.state.value.deckId, equalTo(otherDeckId))
+            assertThat("first card comes from target deck", viewModel.currentCard?.id, equalTo(otherCardId))
         }
 
     @Test

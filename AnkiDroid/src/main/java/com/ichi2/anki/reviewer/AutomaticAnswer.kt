@@ -56,8 +56,20 @@ import timber.log.Timber
  */
 class AutomaticAnswer(
     target: AutomaticallyAnswered,
-    @VisibleForTesting val settings: AutomaticAnswerSettings,
+    settings: AutomaticAnswerSettings,
 ) : DefaultLifecycleObserver {
+    @VisibleForTesting
+    var settings: AutomaticAnswerSettings = settings
+        private set
+
+    fun updateSettings(newSettings: AutomaticAnswerSettings) {
+        if (settings == newSettings) return
+        settings = newSettings
+        hasPlayedSounds = false
+        stopShowAnswerTask()
+        stopShowQuestionTask()
+    }
+
     private var activityIsPaused = false
 
     /** Whether any tasks should be executed/scheduled.
@@ -89,7 +101,7 @@ class AutomaticAnswer(
                 Timber.d("showQuestion: disabled")
                 return@Runnable
             }
-            target.automaticShowQuestion(settings.answerAction)
+            target.automaticShowQuestion(this.settings.answerAction)
         }
 
     /**
@@ -283,7 +295,7 @@ class AutomaticAnswer(
  * * Use General settings (using the settings above - enabled by default)
  * * Enabled, etc...
  */
-class AutomaticAnswerSettings(
+data class AutomaticAnswerSettings(
     val answerAction: AutomaticAnswerAction = AutomaticAnswerAction.BURY_CARD,
     private val secondsToShowQuestionFor: Double = 60.0,
     private val secondsToShowAnswerFor: Double = 20.0,
