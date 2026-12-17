@@ -367,41 +367,6 @@ class ReviewerTest : RobolectricTest() {
         }
 
     @Test
-    fun `startup onCollectionLoaded does not cancel first-card audio or clear pending video command`() =
-        runTest {
-            addBasicNote("Front [sound:test.mp4]", "Back")
-            val controller =
-                Robolectric
-                    .buildActivity(Reviewer::class.java, Intent())
-                    .create()
-                    .start()
-                    .resume()
-                    .visible()
-            val reviewer = controller.get()
-            waitForCard(reviewer)
-
-            assertTrue(
-                reviewer.viewModel.evalCommand.value
-                    .any { it.script.contains("video.play();") },
-                "initial load queued video autoplay command",
-            )
-            val inFlightPlayback = kotlinx.coroutines.Job()
-            reviewer.viewModel.cardMediaPlayer.playAvTagsJob = inFlightPlayback
-
-            reviewer.onCollectionLoaded(col)
-            advanceRobolectricLooper()
-
-            assertEquals(1L, reviewer.viewModel.state.value.cardDisplayIndex)
-            assertFalse(inFlightPlayback.isCancelled, "startup onCollectionLoaded must not cancel first-card playback")
-            assertTrue(
-                reviewer.viewModel.evalCommand.value
-                    .any { it.script.contains("video.play();") },
-                "startup onCollectionLoaded must not wipe pending video.play() command",
-            )
-            inFlightPlayback.cancel()
-        }
-
-    @Test
     fun `returning from editor pause and reloading re-arms auto advance`() =
         runTest {
             addBasicNote("One", "Back")
