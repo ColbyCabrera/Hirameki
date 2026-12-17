@@ -367,6 +367,71 @@ class ReviewerTest : RobolectricTest() {
         }
 
     @Test
+    fun `startup onCollectionLoaded does not cancel first-card audio or clear pending video command`() =
+        runTest {
+            addBasicNote("Front [sound:test.mp4]", "Back")
+            val controller =
+                Robolectric
+                    .buildActivity(Reviewer::class.java, Intent())
+                    .create()
+                    .start()
+                    .resume()
+                    .visible()
+            val reviewer = controller.get()
+            waitForCard(reviewer)
+
+            assertTrue(
+                reviewer.viewModel.evalCommand.value
+                    .any { it.script.contains("video.play();") },
+                "initial load queued video autoplay command",
+            )
+            val inFlightPlayback = kotlinx.coroutines.Job()
+            reviewer.viewModel.cardMediaPlayer.playAvTagsJob = inFlightPlayback
+
+            reviewer.onCollectionLoaded(col)
+            advanceRobolectricLooper()
+
+            assertEquals(1L, reviewer.viewModel.state.value.cardDisplayIndex)
+            assertFalse(inFlightPlayback.isCancelled, "startup onCollectionLoaded must not cancel first-card playback")
+            assertTrue(
+                reviewer.viewModel.evalCommand.value
+                    .any { it.script.contains("video.play();") },
+                "startup onCollectionLoaded must not wipe pending video.play() command",
+            )
+            inFlightPlayback.cancel()
+        }
+
+    @Test
+    fun `returning from editor pause and reloading re-arms auto advance`() =
+        runTest {
+            addBasicNote("One", "Back")
+            val controller =
+                Robolectric
+                    .buildActivity(Reviewer::class.java, Intent())
+                    .create()
+                    .start()
+                    .resume()
+                    .visible()
+            val reviewer = controller.get()
+            reviewer.onCollectionLoaded(col)
+            waitForCard(reviewer)
+            reviewer.useAutoAdvance(secondsToShowQuestionFor = 3.0, secondsToShowAnswerFor = 7.0)
+            reviewer.executeCommand(ViewerCommand.TOGGLE_AUTO_ADVANCE)
+
+            // Simulate opening NoteEditor (pauses activity, cancelling countdown) and returning (ReloadCard)
+            controller.pause()
+            assertFalse(reviewer.automaticAnswer.timeoutHandler.hasMessages(0), "countdown cancelled on pause")
+
+            controller.resume()
+            reviewer.viewModel.onEvent(com.ichi2.anki.reviewer.ReviewerEvent.ReloadCard)
+            advanceRobolectricLooper()
+
+            assertTrue(reviewer.automaticAnswer.timeoutHandler.hasMessages(0), "countdown re-armed on reload")
+            advanceSeconds(3)
+            assertTrue(reviewer.viewModel.state.value.isAnswerShown, "answer shown after re-armed countdown")
+        }
+
+    @Test
     fun `a bound joystick axis reaches the compose reviewer`() =
         runTest {
             addBasicNote("Front", "Back")
