@@ -164,6 +164,18 @@ class CardMediaPlayer : Closeable {
         onMediaGroupCompleted = listener
     }
 
+    /** Whether [loadedAvTags] and [config] already match the provided card media. */
+    fun hasSameMedia(
+        questionAvTags: List<AvTag>,
+        answerAvTags: List<AvTag>,
+        config: CardSoundConfig,
+    ): Boolean =
+        hasConfig &&
+            loadedAvTags == LoadedAvTags(questionAvTags, answerAvTags) &&
+            this.config.autoplay == config.autoplay &&
+            this.config.replayQuestion == config.replayQuestion &&
+            this.config.deckId == config.deckId
+
     /** Updates cached AV tags and sound config synchronously without blocking on collection I/O. */
     fun setCardMedia(
         questionAvTags: List<AvTag>,

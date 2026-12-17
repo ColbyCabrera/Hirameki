@@ -296,24 +296,35 @@ class CardMediaPlayerTest : JvmTest() {
     @Test
     fun `SoundTagPlayer stop does not block caller while media thread is busy`() {
         val player = SoundTagPlayer(soundUriBase = "file:///", videoPlayer = mockk(relaxed = true))
+        val busyStarted = CountDownLatch(1)
+        val releaseBusy = CountDownLatch(1)
+        val stopCompleted = CountDownLatch(1)
         try {
             val handlerField = SoundTagPlayer::class.java.getDeclaredField("mediaPlayerHandler")
             handlerField.isAccessible = true
             val handler = handlerField.get(player) as android.os.Handler
 
-            val busyStarted = CountDownLatch(1)
-            val releaseBusy = CountDownLatch(1)
             handler.post {
                 busyStarted.countDown()
-                releaseBusy.await(5, TimeUnit.SECONDS)
+                releaseBusy.await()
             }
             assertThat("media thread entered busy task", busyStarted.await(5, TimeUnit.SECONDS), equalTo(true))
 
-            // Must return immediately without waiting for releaseBusy (B1)
-            player.stop()
+            val caller =
+                Thread {
+                    player.stop()
+                    stopCompleted.countDown()
+                }.apply { start() }
 
-            releaseBusy.countDown()
+            // Must finish while releaseBusy is still held (a blocking stop() would time out here)
+            assertThat(
+                "stop() returned while media thread remained blocked",
+                stopCompleted.await(1, TimeUnit.SECONDS),
+                equalTo(true),
+            )
+            caller.join(1_000)
         } finally {
+            releaseBusy.countDown()
             player.release()
         }
     }
