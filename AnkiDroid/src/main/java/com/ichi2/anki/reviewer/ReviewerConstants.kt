@@ -12,7 +12,4 @@ object ReviewerConstants {
 
     /** Request code for audio recording permission */
     const val REQUEST_AUDIO_PERMISSION = 0
-
-    /** Delay (ms) before retrying displayCardAnswer when waiting for state mutation */
-    const val STATE_MUTATION_RETRY_DELAY_MS = 50L
 }

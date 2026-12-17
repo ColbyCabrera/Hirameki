@@ -258,12 +258,14 @@ class CardMediaPlayer : Closeable {
     fun enqueuePlayAt(
         side: CardSide,
         index: Int,
+        completionSide: CardSide? = null,
+        token: Long = 0L,
     ) {
         if (!isEnabled) return
         val tag = loadedAvTags?.forSide(side)?.getOrNull(index) as? SoundOrVideoTag ?: return
         val epoch = playbackEpoch.incrementAndGet()
         scope.launch {
-            startPlayOne(tag, epoch)
+            startPlayOne(tag, epoch, completionSide, token)
         }
     }
 
@@ -314,6 +316,8 @@ class CardMediaPlayer : Closeable {
     private suspend fun startPlayOne(
         tag: AvTag,
         epoch: Long,
+        completionSide: CardSide? = null,
+        token: Long = 0L,
     ) {
         suspend fun play(tag: AvTag) = play(tag, isAutomaticPlayback = false)
 
@@ -347,6 +351,11 @@ class CardMediaPlayer : Closeable {
                         throw e
                     } catch (e: Exception) {
                         Timber.w(e, "Exception playing AV Tag")
+                    } finally {
+                        // Resolve any auto-advance wait on the shown side if this tap superseded autoplay
+                        if (completionSide != null && playbackEpoch.get() == epoch && isEnabled) {
+                            onMediaGroupCompleted?.invoke(completionSide, token)
+                        }
                     }
                     Timber.v("completed playing one AV Tag")
                 }
