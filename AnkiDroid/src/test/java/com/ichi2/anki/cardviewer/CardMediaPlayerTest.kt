@@ -28,9 +28,17 @@ import io.mockk.mockkObject
 import io.mockk.runs
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.withContext
 import org.hamcrest.MatcherAssert.assertThat
+import org.hamcrest.Matchers.equalTo
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class CardMediaPlayerTest : JvmTest() {
@@ -247,6 +255,68 @@ class CardMediaPlayerTest : JvmTest() {
             coVerify(exactly = 1) { tagPlayer.play(SoundOrVideoTag("video.mp4"), any()) }
             ensureOnMediaGroupCompletedCalled()
         }
+
+    @Test
+    fun `enqueueAutoplay superseded by setCardMedia never plays stale or next card answer audio`() =
+        runTest {
+            val testDispatcher = StandardTestDispatcher(testScheduler)
+            val cardMediaPlayer =
+                CardMediaPlayer(
+                    soundTagPlayer = tagPlayer,
+                    ttsPlayer = CompletableDeferred(ttsPlayer),
+                    mediaErrorListener = mockk(),
+                    dispatcher = testDispatcher,
+                )
+            val config = CardSoundConfig(autoplay = true, replayQuestion = false, deckId = 1L)
+            cardMediaPlayer.setCardMedia(
+                questionAvTags = listOf(SoundOrVideoTag("c1_q.mp3")),
+                answerAvTags = listOf(SoundOrVideoTag("c1_a.mp3")),
+                config = config,
+            )
+
+            // Simulate Card 1 question audio slow to stop when ShowAnswer fires
+            cardMediaPlayer.playAvTagsJob = launch(testDispatcher) { withContext(NonCancellable) { delay(1_000) } }
+            cardMediaPlayer.enqueueAutoplay(CardSide.ANSWER, token = 1L)
+            testScheduler.runCurrent()
+
+            // Immediately rate Card 1 and load Card 2 before Card 1's question audio finishes stopping
+            cardMediaPlayer.setCardMedia(
+                questionAvTags = listOf(SoundOrVideoTag("c2_q.mp3")),
+                answerAvTags = listOf(SoundOrVideoTag("c2_a.mp3")),
+                config = config,
+            )
+            cardMediaPlayer.enqueueAutoplay(CardSide.QUESTION, token = 2L)
+            testScheduler.advanceUntilIdle()
+
+            coVerify(exactly = 0) { tagPlayer.play(SoundOrVideoTag("c1_a.mp3"), any()) }
+            coVerify(exactly = 0) { tagPlayer.play(SoundOrVideoTag("c2_a.mp3"), any()) }
+            coVerify(exactly = 1) { tagPlayer.play(SoundOrVideoTag("c2_q.mp3"), any()) }
+        }
+
+    @Test
+    fun `SoundTagPlayer stop does not block caller while media thread is busy`() {
+        val player = SoundTagPlayer(soundUriBase = "file:///", videoPlayer = mockk(relaxed = true))
+        try {
+            val handlerField = SoundTagPlayer::class.java.getDeclaredField("mediaPlayerHandler")
+            handlerField.isAccessible = true
+            val handler = handlerField.get(player) as android.os.Handler
+
+            val busyStarted = CountDownLatch(1)
+            val releaseBusy = CountDownLatch(1)
+            handler.post {
+                busyStarted.countDown()
+                releaseBusy.await(5, TimeUnit.SECONDS)
+            }
+            assertThat("media thread entered busy task", busyStarted.await(5, TimeUnit.SECONDS), equalTo(true))
+
+            // Must return immediately without waiting for releaseBusy (B1)
+            player.stop()
+
+            releaseBusy.countDown()
+        } finally {
+            player.release()
+        }
+    }
 
     private fun verifyNoSoundsPlayed() {
         coVerify(exactly = 0) { tagPlayer.play(any(), any()) }

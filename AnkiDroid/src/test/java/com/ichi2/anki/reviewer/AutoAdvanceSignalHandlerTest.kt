@@ -43,6 +43,16 @@ class AutoAdvanceSignalHandlerTest {
     }
 
     @Test
+    fun `media finishing for an earlier card on the same side is ignored`() {
+        handler.handle(SideShown(CardSide.QUESTION, waitsForMedia = true, token = 2L))
+        handler.handle(MediaFinished(CardSide.QUESTION, token = 1L))
+        assertFalse(hasTimer)
+
+        handler.handle(MediaFinished(CardSide.QUESTION, token = 2L))
+        assertTrue(hasTimer)
+    }
+
+    @Test
     fun `showing a side cancels the previous side's timer`() {
         handler.handle(SideShown(CardSide.QUESTION, waitsForMedia = false))
         handler.handle(SideShown(CardSide.ANSWER, waitsForMedia = true))

@@ -26,7 +26,9 @@ import com.ichi2.anki.libanki.TTSTag
 import com.ichi2.anki.libanki.TtsPlayer
 import com.ichi2.anki.reviewer.CardSide
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -41,6 +43,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.io.Closeable
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Handles the two ways an Anki card defines sound:
@@ -74,16 +78,31 @@ class CardMediaPlayer : Closeable {
     private val soundTagPlayer: SoundTagPlayer
     private val ttsPlayer: Deferred<TtsPlayer>
     private val mediaErrorListener: MediaErrorListener
+    private val dispatcher: CoroutineDispatcher
+    private val scope: CoroutineScope
 
     @VisibleForTesting
-    constructor(soundTagPlayer: SoundTagPlayer, ttsPlayer: Deferred<TtsPlayer>, mediaErrorListener: MediaErrorListener) {
+    constructor(
+        soundTagPlayer: SoundTagPlayer,
+        ttsPlayer: Deferred<TtsPlayer>,
+        mediaErrorListener: MediaErrorListener,
+        dispatcher: CoroutineDispatcher = ioDispatcher,
+    ) {
         this.soundTagPlayer = soundTagPlayer
         this.ttsPlayer = ttsPlayer
         this.mediaErrorListener = mediaErrorListener
+        this.dispatcher = dispatcher
+        this.scope = CoroutineScope(SupervisorJob() + dispatcher)
     }
 
-    constructor(javascriptEvaluator: JavascriptEvaluator, mediaErrorListener: MediaErrorListener) {
+    constructor(
+        javascriptEvaluator: JavascriptEvaluator,
+        mediaErrorListener: MediaErrorListener,
+        dispatcher: CoroutineDispatcher = ioDispatcher,
+    ) {
         this.mediaErrorListener = mediaErrorListener
+        this.dispatcher = dispatcher
+        this.scope = CoroutineScope(SupervisorJob() + dispatcher)
         this.soundTagPlayer =
             SoundTagPlayer(
                 soundUriBase = getMediaBaseUrl(getMediaDirectory(AnkiDroidApp.instance)),
@@ -92,34 +111,68 @@ class CardMediaPlayer : Closeable {
         this.ttsPlayer = scope.async { AndroidTtsPlayer.createInstance(scope) }
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
-
     /** Serializes playbacks to avoid overloading the thread pool and a potential deadlock */
     private val playbackMutex = Mutex()
+    private val playbackEpoch = AtomicLong(0L)
 
-    private lateinit var questionAvTags: List<AvTag>
-    private lateinit var answerAvTags: List<AvTag>
+    private data class LoadedAvTags(
+        val question: List<AvTag>,
+        val answer: List<AvTag>,
+    ) {
+        fun forSide(side: CardSide): List<AvTag> =
+            when (side) {
+                CardSide.QUESTION -> question
+                CardSide.ANSWER -> answer
+                CardSide.BOTH -> question + answer
+            }
+    }
 
+    @Volatile
+    private var loadedAvTags: LoadedAvTags? = null
+
+    @Volatile
     lateinit var config: CardSoundConfig
     val hasConfig: Boolean
         get() = this::config.isInitialized
 
+    @Volatile
     var isEnabled: Boolean = true
         private set
 
     fun setEnabled(enabled: Boolean) {
-        if (!enabled) stop()
         isEnabled = enabled
+        if (!enabled) stop()
     }
 
-    @VisibleForTesting
-    var playAvTagsJob: Job? = null
-    val isPlaying get() = playAvTagsJob != null
+    private val playAvTagsJobRef = AtomicReference<Job?>(null)
 
-    private var onMediaGroupCompleted: ((CardSide) -> Unit)? = null
+    @VisibleForTesting
+    var playAvTagsJob: Job?
+        get() = playAvTagsJobRef.get()
+        set(value) {
+            playAvTagsJobRef.set(value)
+        }
+    val isPlaying get() = playAvTagsJobRef.get() != null
+
+    private var onMediaGroupCompleted: ((CardSide, Long) -> Unit)? = null
 
     fun setOnMediaGroupCompletedListener(listener: ((CardSide) -> Unit)?) {
+        onMediaGroupCompleted = listener?.let { cb -> { side, _ -> cb(side) } }
+    }
+
+    fun setOnMediaGroupCompletedWithTokenListener(listener: ((CardSide, Long) -> Unit)?) {
         onMediaGroupCompleted = listener
+    }
+
+    /** Updates cached AV tags and sound config synchronously without blocking on collection I/O. */
+    fun setCardMedia(
+        questionAvTags: List<AvTag>,
+        answerAvTags: List<AvTag>,
+        config: CardSoundConfig,
+    ) {
+        stop()
+        this.config = config
+        this.loadedAvTags = LoadedAvTags(questionAvTags, answerAvTags)
     }
 
     suspend fun loadCardAvTags(card: Card) {
@@ -127,8 +180,7 @@ class CardMediaPlayer : Closeable {
         stop()
         val renderOutput = withCol { card.renderOutput(this) }
         val autoPlay = withCol { card.autoplay(this) }
-        this.questionAvTags = renderOutput.questionAvTags
-        this.answerAvTags = renderOutput.answerAvTags
+        this.loadedAvTags = LoadedAvTags(renderOutput.questionAvTags, renderOutput.answerAvTags)
 
         if (!this::config.isInitialized || !config.appliesTo(card) || (this::config.isInitialized && autoPlay != config.autoplay)) {
             config = withCol { CardSoundConfig.create(this@withCol, card) }
@@ -136,17 +188,16 @@ class CardMediaPlayer : Closeable {
     }
 
     /**
-     * Ensures that [questionAvTags] and [answerAvTags] are loaded
+     * Ensures that [loadedAvTags] is initialized
      *
      * Does not affect playback if they are
      */
     suspend fun ensureAvTagsLoaded(card: Card) {
-        if (this::questionAvTags.isInitialized) return
+        if (loadedAvTags != null) return
 
         Timber.i("loading sounds for card %d", card.id)
         val renderOutput = withCol { card.renderOutput(this) }
-        this.questionAvTags = renderOutput.questionAvTags
-        this.answerAvTags = renderOutput.answerAvTags
+        this.loadedAvTags = LoadedAvTags(renderOutput.questionAvTags, renderOutput.answerAvTags)
 
         if (!this::config.isInitialized || !config.appliesTo(card)) {
             config = withCol { CardSoundConfig.create(this@withCol, card) }
@@ -157,29 +208,101 @@ class CardMediaPlayer : Closeable {
         playAllForSide(cardSide, isAutomaticPlayback = true)
     }
 
+    /**
+     * Starts automatic playback asynchronously without suspending the caller on prior playback
+     * cancellation. Snapshots the current card's tags and bumps [playbackEpoch] synchronously so a
+     * later [setCardMedia]/[loadCardAvTags]/[stop] cancels this request before it can play stale media.
+     */
+    fun enqueueAutoplay(
+        cardSide: CardSide,
+        token: Long = 0L,
+    ) {
+        if (!isEnabled || !hasConfig) return
+        val avTagList = loadedAvTags?.forSide(cardSide) ?: return
+        if (!config.autoplay) {
+            onMediaGroupCompleted?.invoke(cardSide, token)
+            return
+        }
+        val epoch = playbackEpoch.incrementAndGet()
+        scope.launch {
+            startPlayTags(avTagList, cardSide, isAutomaticPlayback = true, epoch = epoch, token = token)
+        }
+    }
+
+    fun enqueueReplayAll(
+        side: SingleCardSide,
+        token: Long = 0L,
+    ) {
+        if (!isEnabled || !hasConfig) return
+        val media = loadedAvTags ?: return
+        val cardSide = sideForReplay(side)
+        val avTagList = media.forSide(cardSide)
+        val epoch = playbackEpoch.incrementAndGet()
+        scope.launch {
+            startPlayTags(avTagList, cardSide, isAutomaticPlayback = false, epoch = epoch, token = token)
+        }
+    }
+
+    fun enqueuePlayAt(
+        side: CardSide,
+        index: Int,
+    ) {
+        if (!isEnabled) return
+        val tag = loadedAvTags?.forSide(side)?.getOrNull(index) as? SoundOrVideoTag ?: return
+        val epoch = playbackEpoch.incrementAndGet()
+        scope.launch {
+            startPlayOne(tag, epoch)
+        }
+    }
+
     suspend fun playAllForSide(
         cardSide: CardSide,
         isAutomaticPlayback: Boolean,
+        token: Long = 0L,
     ) {
         if (!isEnabled) return
+        val avTagList = loadedAvTags?.forSide(cardSide) ?: return
         if (isAutomaticPlayback && !config.autoplay) {
-            onMediaGroupCompleted?.invoke(cardSide)
+            onMediaGroupCompleted?.invoke(cardSide, token)
             return
         }
-        playAvTagsJob =
-            playbackMutex.withLock {
-                playAvTagsJob?.cancelAndJoin()
-                scope.launch {
+        val epoch = playbackEpoch.incrementAndGet()
+        startPlayTags(avTagList, cardSide, isAutomaticPlayback, epoch, token)
+    }
+
+    private suspend fun startPlayTags(
+        avTagList: List<AvTag>,
+        cardSide: CardSide,
+        isAutomaticPlayback: Boolean,
+        epoch: Long,
+        token: Long,
+    ) {
+        playbackMutex.withLock {
+            if (playbackEpoch.get() != epoch || !isEnabled) return
+            playAvTagsJobRef.get()?.cancelAndJoin()
+            if (playbackEpoch.get() != epoch || !isEnabled) return
+            val job =
+                scope.launch(start = CoroutineStart.LAZY) {
+                    if (playbackEpoch.get() != epoch || !isEnabled) return@launch
                     Timber.i("playing sounds for %s", cardSide)
-                    playAllAvTagsInternal(cardSide, isAutomaticPlayback)
-                    playAvTagsJob = null
+                    playAllAvTagsInternal(avTagList, cardSide, isAutomaticPlayback, epoch, token)
                 }
-            }
+            playAvTagsJobRef.set(job)
+            job.invokeOnCompletion { playAvTagsJobRef.compareAndSet(job, null) }
+            job.start()
+        }
     }
 
     suspend fun playOne(tag: AvTag) {
         if (!isEnabled) return
+        val epoch = playbackEpoch.incrementAndGet()
+        startPlayOne(tag, epoch)
+    }
 
+    private suspend fun startPlayOne(
+        tag: AvTag,
+        epoch: Long,
+    ) {
         suspend fun play(tag: AvTag) = play(tag, isAutomaticPlayback = false)
 
         suspend fun retry() {
@@ -192,12 +315,15 @@ class CardMediaPlayer : Closeable {
             }
         }
 
-        playAvTagsJob =
-            playbackMutex.withLock {
-                playAvTagsJob?.cancelAndJoin()
-                Timber.i("playing one AV Tag")
+        playbackMutex.withLock {
+            if (playbackEpoch.get() != epoch || !isEnabled) return
+            playAvTagsJobRef.get()?.cancelAndJoin()
+            if (playbackEpoch.get() != epoch || !isEnabled) return
+            Timber.i("playing one AV Tag")
 
-                scope.launch {
+            val job =
+                scope.launch(start = CoroutineStart.LAZY) {
+                    if (playbackEpoch.get() != epoch || !isEnabled) return@launch
                     try {
                         play(tag)
                     } catch (e: MediaException) {
@@ -211,14 +337,17 @@ class CardMediaPlayer : Closeable {
                         Timber.w(e, "Exception playing AV Tag")
                     }
                     Timber.v("completed playing one AV Tag")
-                    playAvTagsJob = null
                 }
-            }
+            playAvTagsJobRef.set(job)
+            job.invokeOnCompletion { playAvTagsJobRef.compareAndSet(job, null) }
+            job.start()
+        }
     }
 
     fun stop() {
+        playbackEpoch.incrementAndGet()
         if (isPlaying) Timber.i("stopping playing all AV tags")
-        playAvTagsJob?.cancel()
+        playAvTagsJobRef.get()?.cancel()
         soundTagPlayer.stop()
     }
 
@@ -237,22 +366,20 @@ class CardMediaPlayer : Closeable {
     }
 
     /**
-     * Obtains all the [AvTag]s for the [cardSide] and plays them sequentially
+     * Plays all [avTagList] items sequentially for [cardSide].
      */
     private suspend fun playAllAvTagsInternal(
+        avTagList: List<AvTag>,
         cardSide: CardSide,
         isAutomaticPlayback: Boolean,
+        epoch: Long,
+        token: Long,
     ) {
         if (!isEnabled) return
-        val avTagList =
-            when (cardSide) {
-                CardSide.QUESTION -> questionAvTags
-                CardSide.ANSWER -> answerAvTags
-                CardSide.BOTH -> questionAvTags + answerAvTags
-            }
 
         try {
             for ((index, avTag) in avTagList.withIndex()) {
+                if (playbackEpoch.get() != epoch || !isEnabled) return
                 Timber.d("playing AV Tag %d/%d", index + 1, avTagList.size)
                 if (!play(avTag, isAutomaticPlayback)) {
                     Timber.d("stopping AV Tag playback early")
@@ -261,7 +388,7 @@ class CardMediaPlayer : Closeable {
             }
         } finally {
             // call the completion listener, even if a CancellationException was thrown
-            onMediaGroupCompleted?.invoke(cardSide)
+            onMediaGroupCompleted?.invoke(cardSide, token)
         }
     }
 
@@ -273,7 +400,7 @@ class CardMediaPlayer : Closeable {
         tag: AvTag,
         isAutomaticPlayback: Boolean,
     ): Boolean =
-        withContext(ioDispatcher) {
+        withContext(dispatcher) {
             suspend fun play() {
                 ensureActive()
                 when (tag) {
@@ -314,24 +441,18 @@ class CardMediaPlayer : Closeable {
         }
 
     /** Whether the provided side has available media */
-    fun hasMedia(displayAnswer: Boolean): Boolean = if (displayAnswer) answerAvTags.any() else questionAvTags.any()
+    fun hasMedia(displayAnswer: Boolean): Boolean = loadedAvTags?.let { if (displayAnswer) it.answer.any() else it.question.any() } ?: false
+
+    private fun sideForReplay(side: SingleCardSide): CardSide =
+        when (side) {
+            SingleCardSide.BACK -> if (config.replayQuestion) CardSide.BOTH else CardSide.ANSWER
+            SingleCardSide.FRONT -> CardSide.QUESTION
+        }
 
     /**
      * Replays all sounds for [side], calling [onMediaGroupCompleted] when completed
      */
-    suspend fun replayAll(side: SingleCardSide) =
-        when (side) {
-            SingleCardSide.BACK ->
-                if (config.replayQuestion) {
-                    playAllForSide(
-                        CardSide.BOTH,
-                        isAutomaticPlayback = false,
-                    )
-                } else {
-                    playAllForSide(CardSide.ANSWER, isAutomaticPlayback = false)
-                }
-            SingleCardSide.FRONT -> playAllForSide(CardSide.QUESTION, isAutomaticPlayback = false)
-        }
+    suspend fun replayAll(side: SingleCardSide) = playAllForSide(sideForReplay(side), isAutomaticPlayback = false)
 
     private suspend fun awaitTtsPlayer(isAutomaticPlayback: Boolean): TtsPlayer? {
         val player =

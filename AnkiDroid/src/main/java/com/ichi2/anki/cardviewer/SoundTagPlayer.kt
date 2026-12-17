@@ -194,7 +194,7 @@ class SoundTagPlayer(
     }
 
     fun stop() {
-        runOnMediaPlayerThreadBlocking {
+        postOnMediaPlayerThread {
             try {
                 mediaPlayer?.stop()
             } catch (e: Exception) {
@@ -284,6 +284,24 @@ class SoundTagPlayer(
                         IllegalStateException("SoundTagPlayer thread unavailable")
                     }
                 continuation.resumeWithException(exception)
+            }
+        }
+    }
+
+    /**
+     * Posts [action] onto the single FIFO media thread without blocking the caller.
+     * Any subsequent play posted to [mediaPlayerHandler] is guaranteed to run after [action].
+     */
+    private fun postOnMediaPlayerThread(action: () -> Unit) {
+        if (isReleased) return
+        if (Looper.myLooper() == mediaPlayerHandler.looper) {
+            action()
+            return
+        }
+        synchronized(releaseLock) {
+            if (isReleased) return
+            mediaPlayerHandler.post {
+                if (!isReleased) action()
             }
         }
     }

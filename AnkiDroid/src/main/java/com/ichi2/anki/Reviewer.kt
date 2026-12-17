@@ -91,7 +91,6 @@ import com.ichi2.anki.utils.ext.flag
 import com.ichi2.anki.utils.ext.setUserFlagForCards
 import com.ichi2.anki.utils.ext.showDialogFragment
 import com.ichi2.themes.Themes
-import com.ichi2.utils.HandlerUtils.executeFunctionWithDelay
 import com.ichi2.utils.Permissions.canRecordAudio
 import com.ichi2.utils.ViewGroupUtils.setRenderWorkaround
 import com.ichi2.utils.cancelable
@@ -117,12 +116,13 @@ open class Reviewer :
     AbstractFlashcardViewer(),
     ReviewerUi {
     override var currentCard: Card?
-        get() = viewModel.currentCardFlow.value
+        get() = viewModel.currentCard
         set(value) {
-            viewModel.currentCard = value
+            super.currentCard = value
         }
 
-    private var queueState: CurrentQueueState? = null
+    private val queueState: CurrentQueueState?
+        get() = viewModel.currentQueueState
     private val customSchedulingKey = TimeManager.time.intTimeMS().toString()
     private var hasDrawerSwipeConflicts = false
 
@@ -260,21 +260,6 @@ open class Reviewer :
                         deckOptionsLauncher.launch(i)
                     }
                 }
-            }
-        }
-
-        // Sync ViewModel's currentCard to AbstractFlashcardViewer.currentCard
-        // so that AnkiDroidJsAPI and legacy code can access it
-        lifecycleScope.launch {
-            viewModel.currentCardFlow.collect {
-                super.currentCard = it
-            }
-        }
-
-        // Sync ViewModel's queueState to Reviewer.queueState
-        lifecycleScope.launch {
-            viewModel.queueStateFlow.collect {
-                queueState = it
             }
         }
 
@@ -1029,17 +1014,21 @@ open class Reviewer :
         super.displayCardQuestion()
     }
 
+    override fun flipOrAnswerCard(cardOrdinal: Rating) {
+        if (viewModel.state.value.isAnswerShown) {
+            viewModel.onEvent(ReviewerEvent.RateCard(cardOrdinal))
+        } else {
+            viewModel.onEvent(ReviewerEvent.ShowAnswer)
+        }
+    }
+
+    override fun answerCard(rating: Rating) {
+        viewModel.onEvent(ReviewerEvent.RateCard(rating))
+    }
+
     @VisibleForTesting
     override fun displayCardAnswer() {
-        if (queueState?.customSchedulingJs?.isEmpty() == true) {
-            statesMutated = true
-        }
-        if (!statesMutated) {
-            executeFunctionWithDelay(ReviewerConstants.STATE_MUTATION_RETRY_DELAY_MS) { displayCardAnswer() }
-            return
-        }
-
-        super.displayCardAnswer()
+        viewModel.onEvent(ReviewerEvent.ShowAnswer)
     }
 
     private fun runStateMutationHook() {
