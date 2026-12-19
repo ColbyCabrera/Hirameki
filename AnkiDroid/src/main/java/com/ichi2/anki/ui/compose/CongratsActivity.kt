@@ -16,16 +16,14 @@ import com.ichi2.anki.common.time.TimeManager
 import com.ichi2.anki.dialogs.customstudy.CustomStudyDialog
 import com.ichi2.anki.dialogs.customstudy.CustomStudyDialog.CustomStudyAction
 import com.ichi2.anki.launchCatchingTask
-import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.pages.DeckOptions
 import com.ichi2.anki.utils.ext.setFragmentResultListener
 import com.ichi2.anki.utils.ext.showDialogFragment
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import timber.log.Timber
 
 class CongratsActivity : AnkiActivity() {
     private var timeUntilNextDay by mutableLongStateOf(0L)
-    private var currentDeckId: DeckId? = null
-    private var pendingDeckActionJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         if (showedActivityFailedScreen(savedInstanceState)) {
@@ -45,12 +43,14 @@ class CongratsActivity : AnkiActivity() {
             CongratsScreen(
                 onNavigateUp = { finish() },
                 onDeckOptions = {
-                    withCurrentDeckId { deckId ->
-                        startActivity(DeckOptions.getIntent(this, deckId))
+                    launchCatchingTask {
+                        val deckId = withCol { decks.current().id }
+                        startActivity(DeckOptions.getIntent(this@CongratsActivity, deckId))
                     }
                 },
                 onCustomStudy = {
-                    withCurrentDeckId { deckId ->
+                    launchCatchingTask {
+                        val deckId = withCol { decks.current().id }
                         showDialogFragment(CustomStudyDialog.createInstance(deckId))
                     }
                 },
@@ -59,29 +59,18 @@ class CongratsActivity : AnkiActivity() {
         }
 
         launchCatchingTask {
-            val (remaining, deckId) =
-                withCol {
-                    val remaining =
+            try {
+                timeUntilNextDay =
+                    withCol {
                         (sched.dayCutoff * 1000 - TimeManager.time.intTimeMS()).coerceAtLeast(0L)
-                    remaining to decks.current().id
-                }
-            timeUntilNextDay = remaining
-            currentDeckId = deckId
-        }
-    }
-
-    private fun withCurrentDeckId(action: (DeckId) -> Unit) {
-        currentDeckId?.let {
-            action(it)
-            return
-        }
-        if (pendingDeckActionJob?.isActive == true) return
-        pendingDeckActionJob =
-            launchCatchingTask {
-                val deckId = withCol { decks.current().id }
-                currentDeckId = deckId
-                action(deckId)
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Error getting collection in CongratsActivity")
+                finish()
             }
+        }
     }
 
     private fun openStudyOptionsAndFinish() {
