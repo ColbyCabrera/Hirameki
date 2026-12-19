@@ -8,9 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ichi2.anki.SharedDecksDownloadFragment.Companion.getDeckPageUri
-import com.ichi2.anki.ui.compose.shareddecks.DownloadUiState
 import com.ichi2.anki.workarounds.SafeWebViewLayout
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -57,6 +55,7 @@ class SharedDecksDownloadFragmentTest : RobolectricTest() {
     @Test
     fun `test uiState collection stops when fragment lifecycle is stopped`() {
         val controller = Robolectric.buildActivity(SharedDecksActivity::class.java, Intent())
+        saveControllerForCleanup(controller)
         controller.setup()
         val activity = controller.get()
 
@@ -76,32 +75,26 @@ class SharedDecksDownloadFragmentTest : RobolectricTest() {
                     as? SharedDecksDownloadFragment,
             )
         val viewModel = ViewModelProvider(fragment)[SharedDecksDownloadViewModel::class.java]
-        val uiStateField =
-            SharedDecksDownloadViewModel::class.java.getDeclaredField("_uiState").apply {
-                isAccessible = true
-            }
 
-        @Suppress("UNCHECKED_CAST")
-        val mutableUiState = uiStateField.get(viewModel) as MutableStateFlow<DownloadUiState>
-
+        // 2 active collectors while STARTED: Compose collectAsStateWithLifecycle + repeatOnLifecycle back-press observer.
         composeTestRule.waitForIdle()
-        assertEquals(2, mutableUiState.subscriptionCount.value)
+        assertEquals(2, viewModel.uiStateSubscriptionCount)
         viewModel.setFileName("active.apkg")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("active.apkg", substring = true).assertExists()
 
         controller.pause().stop()
         composeTestRule.waitForIdle()
-        assertEquals(0, mutableUiState.subscriptionCount.value)
+        assertEquals(0, viewModel.uiStateSubscriptionCount)
         viewModel.setFileName("stopped.apkg")
 
         controller.start().resume()
         composeTestRule.waitForIdle()
-        assertEquals(2, mutableUiState.subscriptionCount.value)
+        assertEquals(2, viewModel.uiStateSubscriptionCount)
         composeTestRule.onNodeWithText("stopped.apkg", substring = true).assertExists()
 
         activity.supportFragmentManager.popBackStackImmediate()
         composeTestRule.waitForIdle()
-        assertEquals(0, mutableUiState.subscriptionCount.value)
+        assertEquals(0, viewModel.uiStateSubscriptionCount)
     }
 }

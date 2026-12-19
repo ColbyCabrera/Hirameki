@@ -520,11 +520,15 @@ class SharedDecksDownloadViewModelTest : RobolectricTest() {
                 viewModel.startPolling(downloadManager, 123L)
                 assertEquals(123L, awaitItem().downloadId)
 
+                advanceTimeBy(100)
+                assertEquals(50f, awaitItem().progress)
+                verify(exactly = 1) { downloadManager.query(any()) }
+
                 store.clear()
 
-                advanceTimeBy(1100)
+                advanceTimeBy(2500)
                 expectNoEvents()
-                verify(exactly = 0) { downloadManager.query(any()) }
+                verify(exactly = 1) { downloadManager.query(any()) }
 
                 cancelAndIgnoreRemainingEvents()
             }
@@ -554,13 +558,104 @@ class SharedDecksDownloadViewModelTest : RobolectricTest() {
                 viewModel.startPolling(downloadManager, 1L)
                 assertEquals(1L, awaitItem().downloadId)
 
-                viewModel.startPolling(downloadManager, 2L)
-                assertEquals(2L, awaitItem().downloadId)
-
                 advanceTimeBy(100)
                 assertEquals(50f, awaitItem().progress)
                 verify(exactly = 1) { downloadManager.query(any()) }
 
+                viewModel.startPolling(downloadManager, 2L)
+                assertEquals(2L, awaitItem().downloadId)
+
+                advanceTimeBy(100)
+                verify(exactly = 2) { downloadManager.query(any()) }
+
+                advanceTimeBy(1000)
+                verify(exactly = 3) { downloadManager.query(any()) }
+
+                viewModel.stopPolling()
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `test in-flight stale poll does not overwrite state after resetState`() =
+        runTest {
+            val testDispatcher = StandardTestDispatcher(testScheduler)
+            val viewModel = SharedDecksDownloadViewModel(testDispatcher)
+
+            every { downloadManager.query(any()) } answers {
+                viewModel.resetState()
+                MatrixCursor(
+                    arrayOf(
+                        DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR,
+                        DownloadManager.COLUMN_TOTAL_SIZE_BYTES,
+                        DownloadManager.COLUMN_STATUS,
+                        DownloadManager.COLUMN_REASON,
+                    ),
+                ).apply {
+                    addRow(arrayOf<Any>(75L, 100L, DownloadManager.STATUS_RUNNING, 0))
+                }
+            }
+
+            viewModel.uiState.test {
+                assertEquals(DownloadStatus.Idle, awaitItem().status)
+                viewModel.startPolling(downloadManager, 123L)
+                assertEquals(123L, awaitItem().downloadId)
+
+                advanceTimeBy(100)
+                val resetItem = awaitItem()
+                assertEquals(0L, resetItem.downloadId)
+                assertEquals(DownloadStatus.Idle, resetItem.status)
+                assertEquals(0f, resetItem.progress)
+
+                expectNoEvents()
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `test in-flight stale poll does not overwrite state after replacing startPolling`() =
+        runTest {
+            val testDispatcher = StandardTestDispatcher(testScheduler)
+            val viewModel = SharedDecksDownloadViewModel(testDispatcher)
+            var queryCount = 0
+
+            every { downloadManager.query(any()) } answers {
+                val downloadedBytes =
+                    if (queryCount++ == 0) {
+                        viewModel.startPolling(downloadManager, 2L)
+                        75L
+                    } else {
+                        10L
+                    }
+                MatrixCursor(
+                    arrayOf(
+                        DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR,
+                        DownloadManager.COLUMN_TOTAL_SIZE_BYTES,
+                        DownloadManager.COLUMN_STATUS,
+                        DownloadManager.COLUMN_REASON,
+                    ),
+                ).apply {
+                    addRow(arrayOf<Any>(downloadedBytes, 100L, DownloadManager.STATUS_RUNNING, 0))
+                }
+            }
+
+            viewModel.uiState.test {
+                assertEquals(DownloadStatus.Idle, awaitItem().status)
+                viewModel.startPolling(downloadManager, 1L)
+                assertEquals(1L, awaitItem().downloadId)
+
+                advanceTimeBy(100)
+                val replacedItem = awaitItem()
+                assertEquals(2L, replacedItem.downloadId)
+                assertEquals(DownloadStatus.Idle, replacedItem.status)
+                assertEquals(0f, replacedItem.progress)
+
+                val newProgressItem = awaitItem()
+                assertEquals(2L, newProgressItem.downloadId)
+                assertEquals(DownloadStatus.Downloading, newProgressItem.status)
+                assertEquals(10f, newProgressItem.progress)
+
+                expectNoEvents()
                 viewModel.stopPolling()
                 cancelAndIgnoreRemainingEvents()
             }

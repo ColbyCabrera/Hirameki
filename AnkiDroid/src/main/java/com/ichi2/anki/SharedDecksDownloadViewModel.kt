@@ -5,12 +5,14 @@
 package com.ichi2.anki
 
 import android.app.DownloadManager
+import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ichi2.anki.ui.compose.shareddecks.DownloadIntent
 import com.ichi2.anki.ui.compose.shareddecks.DownloadStatus
 import com.ichi2.anki.ui.compose.shareddecks.DownloadUiState
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,6 +36,10 @@ class SharedDecksDownloadViewModel(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(DownloadUiState())
     val uiState: StateFlow<DownloadUiState> = _uiState.asStateFlow()
+
+    @VisibleForTesting
+    internal val uiStateSubscriptionCount: Int
+        get() = _uiState.subscriptionCount.value
 
     private val progressJob = AtomicReference<Job?>(null)
 
@@ -123,7 +129,7 @@ class SharedDecksDownloadViewModel(
         progressJob.getAndSet(null)?.cancel()
     }
 
-    private fun checkDownloadProgress(
+    private fun CoroutineScope.checkDownloadProgress(
         downloadManager: DownloadManager,
         downloadId: Long,
     ) {
@@ -161,7 +167,12 @@ class SharedDecksDownloadViewModel(
                 it.getInt(statusIdx) == DownloadManager.STATUS_PAUSED && it.getInt(reasonIdx) == DownloadManager.PAUSED_WAITING_FOR_NETWORK
 
             _uiState.update { state ->
-                if (state.status == DownloadStatus.Complete || state.status == DownloadStatus.Failed) {
+                if (
+                    !isActive ||
+                    state.downloadId != downloadId ||
+                    state.status == DownloadStatus.Complete ||
+                    state.status == DownloadStatus.Failed
+                ) {
                     state
                 } else {
                     state.copy(
