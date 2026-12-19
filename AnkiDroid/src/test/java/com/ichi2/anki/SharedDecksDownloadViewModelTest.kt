@@ -5,6 +5,7 @@ package com.ichi2.anki
 
 import android.app.DownloadManager
 import android.database.MatrixCursor
+import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.cash.turbine.test
 import com.ichi2.anki.ui.compose.shareddecks.DownloadIntent
@@ -489,6 +490,78 @@ class SharedDecksDownloadViewModelTest : RobolectricTest() {
                 assertEquals(DownloadStatus.Idle, viewModel.uiState.value.status)
                 assertEquals(0f, viewModel.uiState.value.progress)
 
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `test clearing ViewModel cancels polling without blocking`() =
+        runTest {
+            val testDispatcher = StandardTestDispatcher(testScheduler)
+            val viewModel = SharedDecksDownloadViewModel(testDispatcher)
+            val store = ViewModelStore()
+            store.put("download", viewModel)
+
+            every { downloadManager.query(any()) } answers {
+                MatrixCursor(
+                    arrayOf(
+                        DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR,
+                        DownloadManager.COLUMN_TOTAL_SIZE_BYTES,
+                        DownloadManager.COLUMN_STATUS,
+                        DownloadManager.COLUMN_REASON,
+                    ),
+                ).apply {
+                    addRow(arrayOf<Any>(50L, 100L, DownloadManager.STATUS_RUNNING, 0))
+                }
+            }
+
+            viewModel.uiState.test {
+                assertEquals(DownloadStatus.Idle, awaitItem().status)
+                viewModel.startPolling(downloadManager, 123L)
+                assertEquals(123L, awaitItem().downloadId)
+
+                store.clear()
+
+                advanceTimeBy(1100)
+                expectNoEvents()
+                verify(exactly = 0) { downloadManager.query(any()) }
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `test startPolling cancels previous polling job`() =
+        runTest {
+            val testDispatcher = StandardTestDispatcher(testScheduler)
+            val viewModel = SharedDecksDownloadViewModel(testDispatcher)
+
+            every { downloadManager.query(any()) } answers {
+                MatrixCursor(
+                    arrayOf(
+                        DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR,
+                        DownloadManager.COLUMN_TOTAL_SIZE_BYTES,
+                        DownloadManager.COLUMN_STATUS,
+                        DownloadManager.COLUMN_REASON,
+                    ),
+                ).apply {
+                    addRow(arrayOf<Any>(50L, 100L, DownloadManager.STATUS_RUNNING, 0))
+                }
+            }
+
+            viewModel.uiState.test {
+                assertEquals(DownloadStatus.Idle, awaitItem().status)
+                viewModel.startPolling(downloadManager, 1L)
+                assertEquals(1L, awaitItem().downloadId)
+
+                viewModel.startPolling(downloadManager, 2L)
+                assertEquals(2L, awaitItem().downloadId)
+
+                advanceTimeBy(100)
+                assertEquals(50f, awaitItem().progress)
+                verify(exactly = 1) { downloadManager.query(any()) }
+
+                viewModel.stopPolling()
                 cancelAndIgnoreRemainingEvents()
             }
         }

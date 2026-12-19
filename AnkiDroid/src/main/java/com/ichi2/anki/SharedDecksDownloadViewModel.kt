@@ -21,10 +21,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * ViewModel for managing the state and logic of downloading shared decks.
@@ -37,8 +35,7 @@ class SharedDecksDownloadViewModel(
     private val _uiState = MutableStateFlow(DownloadUiState())
     val uiState: StateFlow<DownloadUiState> = _uiState.asStateFlow()
 
-    private var progressJob: Job? = null
-    private val progressJobMutex = Mutex()
+    private val progressJob = AtomicReference<Job?>(null)
 
     private val currentDownloadId: Long
         get() = _uiState.value.downloadId
@@ -108,42 +105,22 @@ class SharedDecksDownloadViewModel(
         downloadId: Long,
     ) {
         setDownloadId(downloadId)
-        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            progressJobMutex.withLock {
-                clearProgressJobLocked()
-                progressJob =
-                    viewModelScope.launch(dispatcher) {
-                        while (isActive) {
-                            checkDownloadProgress(downloadManager, downloadId)
-                            delay(1000)
-                        }
-                    }
+        val newJob =
+            viewModelScope.launch(dispatcher, start = CoroutineStart.LAZY) {
+                while (isActive) {
+                    checkDownloadProgress(downloadManager, downloadId)
+                    delay(1000)
+                }
             }
-        }
+        progressJob.getAndSet(newJob)?.cancel()
+        newJob.start()
     }
 
     /**
      * Stops the periodic progress polling job if it is currently running.
      */
     fun stopPolling() {
-        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            progressJobMutex.withLock {
-                clearProgressJobLocked()
-            }
-        }
-    }
-
-    private fun stopPollingBlocking() {
-        runBlocking {
-            progressJobMutex.withLock {
-                clearProgressJobLocked()
-            }
-        }
-    }
-
-    private fun clearProgressJobLocked() {
-        progressJob?.cancel()
-        progressJob = null
+        progressJob.getAndSet(null)?.cancel()
     }
 
     private fun checkDownloadProgress(
@@ -263,6 +240,6 @@ class SharedDecksDownloadViewModel(
     }
 
     override fun onCleared() {
-        stopPollingBlocking()
+        stopPolling()
     }
 }
