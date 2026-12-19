@@ -50,9 +50,18 @@ import com.ichi2.anki.CollectionManager
 import com.ichi2.anki.IntentHandler
 import com.ichi2.anki.NoteEditorActivity
 import com.ichi2.anki.R
+import com.ichi2.anki.common.time.TimeManager
 import com.ichi2.anki.noteeditor.NoteEditorCaller
+import kotlinx.coroutines.CancellationException
 import timber.log.Timber
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Calendar
+
+data class HeatmapData(
+    val countsByDaysAgo: Map<Long, Int>,
+    val todayDayOfWeek: Int = HeatmapWidget.defaultTodayDayOfWeek(),
+)
 
 class HeatmapWidget : GlanceAppWidget() {
     override val previewSizeMode: PreviewSizeMode =
@@ -91,7 +100,7 @@ class HeatmapWidget : GlanceAppWidget() {
 
     @Composable
     internal fun HeatmapContent(
-        data: Map<Long, Int>,
+        data: HeatmapData,
         context: Context,
     ) {
         val size = LocalSize.current
@@ -107,23 +116,8 @@ class HeatmapWidget : GlanceAppWidget() {
         // Cell width 10.dp + 2.dp gap = 12.dp
         val numWeeks = (availableWidth.value / WEEK_COLUMN_WIDTH).toInt().coerceAtLeast(8)
 
-        // Widgets run outside the main app context and don't have collection access,
-        // so direct time APIs are appropriate here rather than collection.getTime()
-        @Suppress("DirectSystemCurrentTimeMillisUsage")
-        val today = System.currentTimeMillis()
-        val dayMillis = DAY_IN_MILLIS
-        val currentDayIndex = today / dayMillis
-
-        // Calculate ISO Day of Week (0 = Mon, 6 = Sun)
-        @Suppress("DirectCalendarInstanceUsage")
-        val calendar = Calendar.getInstance()
-        calendar.timeInMillis = today
-        // Calendar.DAY_OF_WEEK: Sun=1, Mon=2, ... Sat=7
-        // Convert to Mon=0, ... Sun=6
-        val dow = calendar.get(Calendar.DAY_OF_WEEK)
-        val todayDoW = (dow + 5) % 7
-
-        val todayCount = data[currentDayIndex] ?: 0
+        val todayDoW = data.todayDayOfWeek
+        val todayCount = data.countsByDaysAgo[0L] ?: 0
 
         Row(
             modifier =
@@ -202,9 +196,8 @@ class HeatmapWidget : GlanceAppWidget() {
                                 modifier = GlanceModifier.padding(end = 2.dp),
                             ) {
                                 for (d in 0..6) {
-                                    val dayOffset = (w * 7) + (todayDoW - d)
-                                    val checkDayIndex = currentDayIndex - dayOffset
-                                    val count = data[checkDayIndex] ?: 0
+                                    val daysAgo = ((w * 7) + (todayDoW - d)).toLong()
+                                    val count = data.countsByDaysAgo[daysAgo] ?: 0
                                     val (colorProvider, alpha) =
                                         getColorForCount(
                                             count,
@@ -319,51 +312,92 @@ class HeatmapWidget : GlanceAppWidget() {
                 else -> colors.primary to 1f
             }
 
-        suspend fun fetchHeatmapData(): Map<Long, Int> =
+        /**
+         * Returns the ISO day-of-week index (0 = Monday, ..., 6 = Sunday) for the study day
+         * ending at [dayCutoffMillis] in [zoneId].
+         */
+        internal fun dayOfWeekForCutoff(
+            dayCutoffMillis: Long,
+            zoneId: ZoneId = ZoneId.systemDefault(),
+        ): Int =
+            Instant
+                .ofEpochMilli(dayCutoffMillis)
+                .atZone(zoneId)
+                .minusDays(1)
+                .dayOfWeek
+                .value - 1
+
+        internal fun defaultTodayDayOfWeek(zoneId: ZoneId = ZoneId.systemDefault()): Int =
+            Instant
+                .ofEpochMilli(TimeManager.time.intTimeMS())
+                .atZone(zoneId)
+                .dayOfWeek
+                .value - 1
+
+        suspend fun fetchHeatmapData(zoneId: ZoneId = ZoneId.systemDefault()): HeatmapData =
             try {
                 CollectionManager.withCol {
+                    val dayCutoffMillis = sched.dayCutoff * 1000L
+                    val startMillis = dayCutoffMillis - (MAX_HEATMAP_DAYS * DAY_IN_MILLIS)
                     // Limit query to recent history for performance.
                     // revlog.id is the primary key (timestamp in ms), so the WHERE clause
                     // enables an efficient index range scan instead of a full table scan.
-                    // Widgets run outside the main app context and may not have collection access,
-                    // so direct time APIs are appropriate here
-                    @Suppress("DirectSystemCurrentTimeMillisUsage")
-                    val cutoffMillis =
-                        System.currentTimeMillis() - (MAX_HEATMAP_DAYS * DAY_IN_MILLIS)
+                    // Bucket relative to sched.dayCutoff so reviews align with Anki's configured
+                    // local day rollover rather than UTC midnight. Subtracting 1 ms maps
+                    // half-open day windows [dayCutoff - (n + 1) * DAY, dayCutoff - n * DAY) to n.
                     val query =
-                        "SELECT CAST(id/$DAY_IN_MILLIS AS INTEGER) as day, count() FROM revlog WHERE id >= $cutoffMillis GROUP BY day"
+                        """
+                        SELECT CAST((? - 1 - id) / ? AS INTEGER) AS days_ago, count()
+                        FROM revlog
+                        WHERE id >= ? AND id < ?
+                        GROUP BY days_ago
+                        """.trimIndent()
 
-                    buildMap {
-                        this@withCol.db.query(query).use { c ->
-                            while (c.moveToNext()) {
-                                put(c.getLong(0), c.getInt(1))
-                            }
+                    val counts =
+                        buildMap {
+                            this@withCol
+                                .db
+                                .query(query, dayCutoffMillis, DAY_IN_MILLIS, startMillis, dayCutoffMillis)
+                                .use { c ->
+                                    while (c.moveToNext()) {
+                                        put(c.getLong(0), c.getInt(1))
+                                    }
+                                }
                         }
-                    }
+
+                    HeatmapData(
+                        countsByDaysAgo = counts,
+                        todayDayOfWeek = dayOfWeekForCutoff(dayCutoffMillis, zoneId),
+                    )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to fetch heatmap data")
-                emptyMap()
+                HeatmapData(
+                    countsByDaysAgo = emptyMap(),
+                    todayDayOfWeek = defaultTodayDayOfWeek(zoneId),
+                )
             }
 
-        fun getDummyHeatmapData(): Map<Long, Int> =
-            buildMap {
-                @Suppress("DirectSystemCurrentTimeMillisUsage")
-                val today =
-                    System.currentTimeMillis() / DAY_IN_MILLIS
-                // Fill some days
-                for (i in 0..100) {
-                    // Use when to explicitly define precedence (first matching condition wins)
-                    when {
-                        i % 11 == 0 -> put(today - i, 21)
-                        i % 5 == 0 -> put(today - i, 11)
-                        i % 13 == 0 -> put(today - i, 6)
-                        i % 2 == 0 -> put(today - i, 1)
-                        i % 3 == 0 -> put(today - i, 0)
-                    }
-                }
-                put(today, 294)
-            }
+        fun getDummyHeatmapData(): HeatmapData =
+            HeatmapData(
+                countsByDaysAgo =
+                    buildMap {
+                        // Fill some days (0 = today, 1 = yesterday, ...)
+                        for (i in 0L..100L) {
+                            // Use when to explicitly define precedence (first matching condition wins)
+                            when {
+                                i % 11L == 0L -> put(i, 21)
+                                i % 5L == 0L -> put(i, 11)
+                                i % 13L == 0L -> put(i, 6)
+                                i % 2L == 0L -> put(i, 1)
+                                i % 3L == 0L -> put(i, 0)
+                            }
+                        }
+                        put(0L, 294)
+                    },
+            )
 
         suspend fun updateHeatmapWidgetPreview(context: Context) {
             try {
