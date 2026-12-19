@@ -5,7 +5,6 @@
 package com.ichi2.anki
 
 import android.app.DownloadManager
-import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ichi2.anki.ui.compose.shareddecks.DownloadIntent
@@ -36,10 +35,6 @@ class SharedDecksDownloadViewModel(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(DownloadUiState())
     val uiState: StateFlow<DownloadUiState> = _uiState.asStateFlow()
-
-    @VisibleForTesting
-    internal val uiStateSubscriptionCount: Int
-        get() = _uiState.subscriptionCount.value
 
     private val progressJob = AtomicReference<Job?>(null)
 
