@@ -30,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -132,18 +131,22 @@ fun MorphingCardCount(
             Morph(startShape.normalized(), endShape.normalized())
         }
 
-    // Create the dynamic MorphShape using the current animation progress.
-    val morphingShape = MorphShape(morph, morphProgress.value)
+    // Remember the MorphShape so progress changes only invalidate the graphics layer.
+    val morphingShape =
+        remember(morph) {
+            MorphShape(morph = morph, progress = { morphProgress.value })
+        }
 
     Box(
         modifier =
             modifier
                 .size(36.dp)
                 .graphicsLayer {
-                    // Apply the rotation from the animation.
+                    // Apply rotation and morph clipping in a single graphics layer.
                     rotationZ = rotation.value
-                }.clip(morphingShape)
-                .background(containerColor),
+                    shape = morphingShape
+                    clip = true
+                }.background(containerColor),
         contentAlignment = Alignment.Center,
     ) {
         // AnimatedContent provides a nice transition for the text itself.

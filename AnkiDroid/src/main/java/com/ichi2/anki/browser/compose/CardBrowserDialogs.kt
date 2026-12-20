@@ -811,20 +811,22 @@ private fun GradeCard(
     }
 
     // Dynamic scale/morph state based on press interactions
-    val animatedScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1.0f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-        label = "GradeCardScale",
-    )
-
-    val finalMorphProgress = mountProgress.value
+    val animatedScale =
+        animateFloatAsState(
+            targetValue = if (isPressed) 0.92f else 1.0f,
+            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+            label = "GradeCardScale",
+        )
 
     // Set up normalized Morph from Circle to target shape
     val morph =
         remember(visuals.shape) {
             Morph(MaterialShapes.Circle.normalized(), visuals.shape.normalized())
         }
-    val morphingShape = MorphShape(morph, finalMorphProgress)
+    val morphingShape =
+        remember(morph) {
+            MorphShape(morph = morph, progress = { mountProgress.value })
+        }
 
     Surface(
         onClick = {
@@ -834,8 +836,8 @@ private fun GradeCard(
         modifier =
             modifier
                 .graphicsLayer {
-                    scaleX = animatedScale
-                    scaleY = animatedScale
+                    scaleX = animatedScale.value
+                    scaleY = animatedScale.value
                 }.aspectRatio(1.1f),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant,
