@@ -82,16 +82,17 @@ fun NoDecks(
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "rotation")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = -360f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 30000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "rotation",
-    )
+    val rotation =
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = -360f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(durationMillis = 30000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+            label = "rotation",
+        )
 
     // Remember the morph because generating the shape path is relatively expensive.
     val morph =
@@ -102,7 +103,10 @@ fun NoDecks(
             )
         }
 
-    val morphShape = MorphShape(morph = morph, percentage = animatableShift.value)
+    val morphShape =
+        remember(morph) {
+            MorphShape(morph = morph, progress = { animatableShift.value })
+        }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -118,7 +122,7 @@ fun NoDecks(
                         this.shadowElevation = 0f
                         this.shape = morphShape
                         this.clip = true
-                        this.rotationZ = rotation
+                        this.rotationZ = rotation.value
                     }.background(MaterialTheme.colorScheme.tertiaryContainer),
         )
 

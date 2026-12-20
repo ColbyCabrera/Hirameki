@@ -17,26 +17,29 @@ import androidx.graphics.shapes.toPath
  * A [Shape] that morphs between two [androidx.graphics.shapes.RoundedPolygon]s.
  *
  * This class allows you to create a shape that smoothly transitions between a [Morph.start] and
- * [Morph.end] polygon as the [percentage] changes.
+ * [Morph.end] polygon as [progress] changes. Reading [progress] inside [createOutline] lets
+ * callers remember a single [MorphShape] instance across animation frames without recomposing.
  *
  * @param morph The [Morph] object that defines the start and end shapes.
- * @param percentage The progress of the morph, between 0.0 and 1.0.
+ * @param progress Returns the progress of the morph, between 0.0 and 1.0.
  */
 class MorphShape(
     private val morph: Morph,
-    private val percentage: Float,
+    private val progress: () -> Float,
 ) : Shape {
+    private val matrix = Matrix()
+
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
     ): Outline {
         // To draw the morph, we need to scale the path to the component size.
-        val matrix = Matrix()
+        matrix.reset()
         matrix.setScale(size.width, size.height)
 
         // Create the morphed path.
-        val path = morph.toPath(progress = percentage.coerceIn(0f, 1f))
+        val path = morph.toPath(progress = progress().coerceIn(0f, 1f))
 
         // Apply the scaling matrix to the path.
         path.transform(matrix)
