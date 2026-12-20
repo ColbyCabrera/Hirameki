@@ -18,7 +18,9 @@ import androidx.graphics.shapes.toPath
  *
  * This class allows you to create a shape that smoothly transitions between a [Morph.start] and
  * [Morph.end] polygon as [progress] changes. Reading [progress] inside [createOutline] lets
- * callers remember a single [MorphShape] instance across animation frames without recomposing.
+ * callers remember a single [MorphShape] instance across animation frames when used with Compose
+ * modifiers that observe snapshot state reads during outline creation (such as `graphicsLayer` or
+ * `clip`).
  *
  * @param morph The [Morph] object that defines the start and end shapes.
  * @param progress Returns the progress of the morph, between 0.0 and 1.0.
@@ -27,15 +29,13 @@ class MorphShape(
     private val morph: Morph,
     private val progress: () -> Float,
 ) : Shape {
-    private val matrix = Matrix()
-
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
     ): Outline {
         // To draw the morph, we need to scale the path to the component size.
-        matrix.reset()
+        val matrix = Matrix()
         matrix.setScale(size.width, size.height)
 
         // Create the morphed path.
