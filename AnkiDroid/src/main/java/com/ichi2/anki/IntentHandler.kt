@@ -16,6 +16,7 @@ import androidx.work.WorkManager
 import com.ichi2.anki.common.annotations.NeedsTest
 import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.noteeditor.NoteEditorLauncher
+import com.ichi2.anki.notifications.NotificationId
 import com.ichi2.anki.servicelayer.ScopedStorageService
 import com.ichi2.anki.utils.MimeTypeUtils
 import com.ichi2.anki.worker.SyncWorker
@@ -193,7 +194,13 @@ class IntentHandler : AbstractIntentHandler() {
         }
     }
 
-    private fun showSyncErrorNotification(message: String) = showSimpleNotification(getString(R.string.sync_error), message, Channel.SYNC)
+    private fun showSyncErrorNotification(message: String) =
+        showSimpleNotification(
+            getString(R.string.sync_error),
+            message,
+            Channel.SYNC,
+            notificationId = NotificationId.SYNC_ERROR,
+        )
 
     private fun handleFileImport(
         intent: Intent,

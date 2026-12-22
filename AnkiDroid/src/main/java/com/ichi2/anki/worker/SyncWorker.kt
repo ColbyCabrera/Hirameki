@@ -30,6 +30,7 @@ import com.ichi2.anki.R
 import com.ichi2.anki.SyncBackend
 import com.ichi2.anki.applyCustomSyncCertificate
 import com.ichi2.anki.notifications.NotificationId
+import com.ichi2.anki.observability.ChangeManager.notifySubscribersAllValuesChanged
 import com.ichi2.anki.setLastSyncTimeToNow
 import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.utils.ext.trySetForeground
@@ -40,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.ankiweb.rsdroid.exceptions.BackendInterruptedException
 import timber.log.Timber
 import kotlin.coroutines.cancellation.CancellationException
@@ -87,11 +89,16 @@ class SyncWorker(
             return Result.failure()
         }
 
-        trySetForeground(getForegroundInfo())
-
         val hkey =
             inputData.getString(HKEY_KEY)
                 ?: return Result.failure()
+        if (hkey != Prefs.hkey) {
+            Timber.i("SyncWorker: account changed since enqueue; skipping")
+            return Result.failure()
+        }
+
+        trySetForeground(getForegroundInfo())
+
         val auth =
             syncAuth {
                 this.hkey = hkey
@@ -131,7 +138,12 @@ class SyncWorker(
 
         Timber.d("SyncWorker: success. Collection synced: %b", syncCompleted)
         if (syncCompleted) {
-            setLastSyncTimeToNow()
+            if (Prefs.hkey == auth.hkey) {
+                setLastSyncTimeToNow()
+            }
+            withContext(Dispatchers.Main.immediate) {
+                notifySubscribersAllValuesChanged()
+            }
         }
         return Result.success()
     }
@@ -159,7 +171,9 @@ class SyncWorker(
         val syncAuth =
             if (response.hasNewEndpoint() && response.newEndpoint.isNotEmpty()) {
                 Timber.i("sync endpoint updated")
-                Prefs.currentSyncUri = response.newEndpoint
+                if (Prefs.hkey == auth.hkey) {
+                    Prefs.currentSyncUri = response.newEndpoint
+                }
                 syncAuth {
                     hkey = auth.hkey
                     endpoint = response.newEndpoint
@@ -175,7 +189,7 @@ class SyncWorker(
                     _loadScheduler() // scheduler version may have changed
                     notetypes.clearCache()
                 }
-                if (syncMedia) {
+                if (syncMedia && Prefs.hkey == auth.hkey) {
                     syncMedia(syncAuth)
                 }
                 true

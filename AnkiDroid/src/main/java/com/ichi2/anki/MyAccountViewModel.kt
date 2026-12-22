@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.ui.compose.LocalNetworkPermissionDialogState
+import com.ichi2.anki.worker.SyncWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -237,6 +238,8 @@ class MyAccountViewModel : ViewModel() {
                 Prefs.hkey = null
                 Prefs.username = null
                 Prefs.currentSyncUri = null
+                SyncWorker.cancel(AnkiDroidApp.instance)
+                SyncBackend.clearStatusFailureBackoff()
                 _state.update { it.copy(isLoggedIn = false, username = null, email = "") }
             }
         }

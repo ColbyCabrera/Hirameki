@@ -15,6 +15,7 @@ import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
 import anki.backend.backendError
+import anki.collection.OpChanges
 import anki.collection.Progress
 import anki.sync.SyncCollectionResponse
 import anki.sync.SyncCollectionResponse.ChangesRequired
@@ -23,6 +24,7 @@ import anki.sync.syncCollectionResponse
 import com.ichi2.anki.R
 import com.ichi2.anki.RobolectricTest
 import com.ichi2.anki.notifications.NotificationId
+import com.ichi2.anki.observability.ChangeManager
 import com.ichi2.anki.settings.Prefs
 import com.ichi2.utils.NetworkUtils
 import com.ichi2.utils.Permissions
@@ -63,6 +65,7 @@ class SyncWorkerTest : RobolectricTest() {
         shadowOf(ApplicationProvider.getApplicationContext<Application>())
             .grantPermissions(assertNotNull(Permissions.postNotification))
         editPreferences { putBoolean(getResourceString(R.string.custom_sync_server_enabled_key), false) }
+        Prefs.hkey = "hkey"
         Prefs.lastSyncTime = 0L
         Prefs.currentSyncUri = null
         Prefs.allowSyncOnMeteredConnections = false
@@ -80,6 +83,17 @@ class SyncWorkerTest : RobolectricTest() {
 
     @Test
     fun `completed sync updates lastSyncTime and endpoint without media`() {
+        var notifiedStudyQueues = false
+        val subscriber =
+            object : ChangeManager.Subscriber {
+                override fun opExecuted(
+                    changes: OpChanges,
+                    handler: Any?,
+                ) {
+                    if (changes.studyQueues) notifiedStudyQueues = true
+                }
+            }
+        ChangeManager.subscribe(subscriber)
         mockResponse(ChangesRequired.NO_CHANGES, endpoint = "https://new.example.com")
 
         assertEquals(Result.success(), doWork())
@@ -88,6 +102,7 @@ class SyncWorkerTest : RobolectricTest() {
         assertEquals("https://new.example.com", Prefs.currentSyncUri)
         assertNull(syncNotification)
         assertEquals(0, workInfos(UniqueWorkNames.SYNC_MEDIA).size)
+        assertEquals(true, notifiedStudyQueues)
     }
 
     @Test
@@ -101,6 +116,17 @@ class SyncWorkerTest : RobolectricTest() {
 
     @Test
     fun `skipped one-way sync does not update lastSyncTime`() {
+        var notified = false
+        val subscriber =
+            object : ChangeManager.Subscriber {
+                override fun opExecuted(
+                    changes: OpChanges,
+                    handler: Any?,
+                ) {
+                    notified = true
+                }
+            }
+        ChangeManager.subscribe(subscriber)
         for (required in listOf(ChangesRequired.FULL_SYNC, ChangesRequired.FULL_DOWNLOAD, ChangesRequired.FULL_UPLOAD)) {
             Prefs.currentSyncUri = null
             mockResponse(required, endpoint = "https://new.example.com")
@@ -111,7 +137,21 @@ class SyncWorkerTest : RobolectricTest() {
             assertEquals("https://new.example.com", Prefs.currentSyncUri, "$required")
             assertNull(syncNotification)
             assertEquals(0, workInfos(UniqueWorkNames.SYNC_MEDIA).size)
+            assertEquals(false, notified, "$required")
         }
+    }
+
+    @Test
+    fun `account changed since enqueue is skipped silently`() {
+        Prefs.hkey = null
+        mockResponse(ChangesRequired.NO_CHANGES, endpoint = "https://new.example.com")
+
+        assertEquals(Result.failure(), doWork(syncMedia = true))
+
+        verify(exactly = 0) { backend.syncCollection(any(), any()) }
+        assertNull(syncNotification)
+        assertNull(Prefs.currentSyncUri)
+        assertEquals(0L, Prefs.lastSyncTime)
     }
 
     @Test

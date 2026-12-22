@@ -13,6 +13,7 @@ import anki.backend.backendError
 import anki.collection.Progress
 import anki.sync.SyncCollectionResponse.ChangesRequired
 import anki.sync.SyncStatusResponse.Required
+import anki.sync.syncStatusResponse
 import com.ichi2.anki.CollectionManager
 import com.ichi2.anki.ConflictResolution
 import com.ichi2.anki.R
@@ -514,6 +515,20 @@ class SyncPhaseViewModelTest : RobolectricTest() {
         viewModel.dismissSyncPrompt()
         viewModel.autoSyncOnResume()
         verifySyncs(2)
+    }
+
+    @Test
+    fun `automatic sync ignores NO_CHANGES after logout`() {
+        enableAutoSync()
+        MockSyncBackend.mockStatus {
+            Prefs.hkey = null
+            SyncStatusResult.Success(syncStatusResponse { required = Required.NO_CHANGES })
+        }
+
+        viewModel.autoSyncOnResume()
+
+        assertEquals(0L, Prefs.lastSyncTime)
+        verifyMediaSyncs(0)
     }
 
     private fun enableAutoSync() {
