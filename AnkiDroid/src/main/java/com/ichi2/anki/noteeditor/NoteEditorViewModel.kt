@@ -455,7 +455,7 @@ class NoteEditorViewModel(
                         // Load available decks and note types
                         ensureActive()
                         _availableDecks.value =
-                            col.decks.allNamesAndIds(skipEmptyDefault = true).map { it.name }
+                            col.decks.allNamesAndIds(skipEmptyDefault = false, includeFiltered = false).map { it.name }
                         _availableNoteTypes.value = col.notetypes.all().map { it.name }
 
                         // Check cancellation after loading deck/notetype lists
