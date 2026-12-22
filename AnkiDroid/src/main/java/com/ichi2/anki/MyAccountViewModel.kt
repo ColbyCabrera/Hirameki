@@ -9,11 +9,14 @@ import androidx.lifecycle.viewModelScope
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.ui.compose.LocalNetworkPermissionDialogState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import net.ankiweb.rsdroid.exceptions.BackendInterruptedException
 import net.ankiweb.rsdroid.exceptions.BackendNetworkException
@@ -99,16 +102,14 @@ class MyAccountViewModel : ViewModel() {
 
         _state.update { it.copy(isLoginLoading = true, loginError = null) }
 
-        loginJob =
-            viewModelScope.launch {
+        // LAZY: loginJob must be set before the body runs, as it checks whether it's still current
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                val thisJob = coroutineContext.job
                 try {
                     val endpoint = if (Prefs.isCustomSyncEnabled) Prefs.customSyncUri else null
-                    val auth =
-                        withCol {
-                            syncLogin(email, password, endpoint)
-                        }
-                    Prefs.username = email
-                    Prefs.hkey = auth.hkey
+                    val auth = SyncBackend.login(email, password, endpoint, dispatcher = ioDispatcher)
+                    updateLogin(email, auth.hkey)
                     _state.update {
                         it.copy(
                             isLoginLoading = false,
@@ -117,9 +118,17 @@ class MyAccountViewModel : ViewModel() {
                         )
                     }
                     onSuccess()
+                } catch (e: CancellationException) {
+                    // Don't show an error. A newer login may have started while this one was aborted:
+                    // if so, the loading state belongs to it
+                    Timber.i("Login cancelled")
+                    if (loginJob === thisJob) {
+                        _state.update { it.copy(isLoginLoading = false) }
+                    }
+                    throw e
                 } catch (e: BackendInterruptedException) {
-                    // User cancelled - just clear loading state, don't show error
-                    Timber.i("Login cancelled by user")
+                    // Aborted elsewhere - just clear loading state, don't show error
+                    Timber.i("Login aborted")
                     _state.update { it.copy(isLoginLoading = false) }
                 } catch (e: BackendSyncException.BackendSyncAuthFailedException) {
                     _state.update {
@@ -151,9 +160,13 @@ class MyAccountViewModel : ViewModel() {
                         )
                     }
                 } finally {
-                    loginJob = null
+                    if (loginJob === thisJob) {
+                        loginJob = null
+                    }
                 }
             }
+        loginJob = job
+        job.start()
     }
 
     /**
@@ -202,23 +215,13 @@ class MyAccountViewModel : ViewModel() {
     }
 
     /**
-     * Cancels an in-progress login operation.
-     * Sets the backend abort flag which will cause the network operation to throw BackendInterruptedException.
+     * Cancels an in-progress login operation. [SyncBackend.login] aborts the network request.
      */
     fun cancelLogin() {
         val jobToCancel = loginJob ?: return
 
-        viewModelScope.launch {
-            try {
-                CollectionManager.getBackend().setWantsAbort()
-            } catch (e: Exception) {
-                Timber.w(e, "Failed to set abort flag")
-            }
-        }
+        loginJob = null
         jobToCancel.cancel()
-        if (loginJob == jobToCancel) {
-            loginJob = null
-        }
         _state.update { it.copy(isLoginLoading = false) }
     }
 

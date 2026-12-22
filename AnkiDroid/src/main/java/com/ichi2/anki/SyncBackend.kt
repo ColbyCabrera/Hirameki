@@ -5,8 +5,11 @@ package com.ichi2.anki
 
 import androidx.annotation.VisibleForTesting
 import anki.sync.SyncAuth
+import anki.sync.SyncCollectionResponse
 import anki.sync.SyncStatusResponse
 import anki.sync.copy
+import anki.sync.syncLoginRequest
+import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.common.time.TimeManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -14,12 +17,24 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import net.ankiweb.rsdroid.Backend
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
 
 sealed interface SyncStatusResult {
     data class Success(
@@ -36,13 +51,17 @@ sealed interface SyncStatusResult {
 }
 
 /**
- * Coordinates off-queue sync backend calls so slow network requests cannot monopolize
- * [CollectionManager]'s serial queue or stack duplicate status checks under bad connectivity.
+ * Coordinates sync backend calls so slow network requests cannot monopolize [CollectionManager]'s
+ * serial queue, stack duplicate status checks under bad connectivity, or overwrite each other's
+ * abort handle.
+ *
+ * Lock order: [syncMutex] is always acquired *before* [CollectionManager]'s queue, never inside it.
  */
 object SyncBackend {
     internal const val STATUS_IO_TIMEOUT_SECS = 10
     internal const val INITIAL_FAILURE_BACKOFF_MS = 15_000L
     internal const val MAX_FAILURE_BACKOFF_MS = 120_000L
+    private val ABORT_RETRY_INTERVAL = 100.milliseconds
 
     private data class StatusKey(
         val backend: Backend,
@@ -62,6 +81,14 @@ object SyncBackend {
 
     private val lock = Any()
     private val activeSyncCount = AtomicInteger(0)
+
+    /**
+     * Serializes login and collection syncs. The backend has a single abort slot for all of them, so
+     * overlapping calls would leave the first unabortable, and an abort could hit the wrong one.
+     * Media sync has its own slot, and status checks are not abortable: neither needs this.
+     */
+    @Volatile
+    private var syncMutex = Mutex()
     private var statusScope = CoroutineScope(SupervisorJob())
     private val inFlightStatus = HashMap<StatusKey, Deferred<SyncStatusResult>>()
     private val failureBackoffs = HashMap<AccountKey, FailureBackoff>()
@@ -75,6 +102,130 @@ object SyncBackend {
             block()
         } finally {
             activeSyncCount.decrementAndGet()
+        }
+    }
+
+    /**
+     * Runs [block] while holding the process-wide sync lock, without aborting when the caller is
+     * cancelled. Not reentrant.
+     *
+     * For [DeckPicker]'s foreground sync, which still runs in the activity's `lifecycleScope`:
+     * tying it to cancellation would abort the sync if the activity is recreated.
+     */
+    internal suspend fun <T> withActiveSyncLock(block: suspend () -> T): T {
+        assertNotOnCollectionQueue("SyncBackend.withActiveSyncLock")
+        return syncMutex.withLock { block() }
+    }
+
+    /**
+     * Logs in to the sync server, off [CollectionManager]'s serial queue.
+     *
+     * Cancelling the caller aborts the request.
+     */
+    suspend fun login(
+        username: String,
+        password: String,
+        endpoint: String?,
+        dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ): SyncAuth {
+        assertNotOnCollectionQueue("SyncBackend.login")
+        return withContext(dispatcher) {
+            val backend = CollectionManager.getBackend()
+            val request =
+                syncLoginRequest {
+                    this.username = username
+                    this.password = password
+                    // the backend uses the default endpoint if this is unset
+                    endpoint?.let { this.endpoint = it }
+                }
+            runAbortableSyncOp(backend) { backend.syncLogin(request) }
+        }
+    }
+
+    /**
+     * Performs a normal collection sync, on [CollectionManager]'s serial queue.
+     *
+     * Cancelling the caller aborts the sync.
+     */
+    suspend fun syncCollection(
+        auth: SyncAuth,
+        syncMedia: Boolean = false,
+    ): SyncCollectionResponse {
+        assertNotOnCollectionQueue("SyncBackend.syncCollection")
+        // CollectionManager.getBackend may wait on the queue: don't block the calling thread
+        val backend = withContext(Dispatchers.IO) { CollectionManager.getBackend() }
+        return runAbortableSyncOp(backend) {
+            val syncOp = this
+            withCol {
+                // the caller may have been cancelled while waiting for the queue
+                syncOp.ensureActive()
+                trackActiveSync { this.syncCollection(auth, syncMedia) }
+            }
+        }
+    }
+
+    /**
+     * Runs a blocking backend call which uses the backend's sync abort slot, aborting it as soon as
+     * the calling coroutine is cancelled.
+     *
+     * Coroutine cancellation is cooperative, so it can't interrupt a thread which is blocked in the
+     * backend. A sibling coroutine waits for the cancellation instead, on [Dispatchers.Default] as
+     * the caller's dispatcher may be the blocked one.
+     *
+     * If [block] waits before making its backend call, it must check
+     * [ensureActive][CoroutineScope.ensureActive] immediately before the call.
+     *
+     * @throws CancellationException if the caller was cancelled, regardless of how [block] failed.
+     *  An abort from elsewhere is still a
+     *  [BackendInterruptedException][net.ankiweb.rsdroid.exceptions.BackendInterruptedException].
+     */
+    private suspend fun <T> runAbortableSyncOp(
+        backend: Backend,
+        block: suspend CoroutineScope.() -> T,
+    ): T =
+        syncMutex.withLock {
+            // joins the watcher before the lock is released: an abort can't hit the next operation
+            coroutineScope {
+                ensureActive()
+                val finished = AtomicBoolean(false)
+                val watcher =
+                    launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            withContext(NonCancellable) { abortUntilFinished(backend, finished) }
+                        }
+                    }
+                try {
+                    ensureActive()
+                    block()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (isActive) throw e
+                    Timber.i(e, "Sync operation failed after cancellation")
+                    throw CancellationException("Sync operation cancelled", e)
+                } finally {
+                    finished.set(true)
+                    watcher.cancel()
+                }
+            }
+        }
+
+    /**
+     * An abort is lost if it arrives before the backend registers the operation's abort handle, so
+     * repeat it until the operation returns.
+     *
+     * Do not use [Backend.setWantsAbort]: it is global, and would also stop a media sync.
+     */
+    private suspend fun abortUntilFinished(
+        backend: Backend,
+        finished: AtomicBoolean,
+    ) {
+        while (!finished.get()) {
+            runCatching { backend.abortSync() }
+                .onFailure { Timber.w(it, "Failed to abort sync") }
+            delay(ABORT_RETRY_INTERVAL)
         }
     }
 
@@ -213,6 +364,8 @@ object SyncBackend {
             inFlightStatus.clear()
             failureBackoffs.clear()
             activeSyncCount.set(0)
+            // replaced rather than unlocked: a leaked holder releases the instance it locked
+            syncMutex = Mutex()
             statusScope.cancel()
             statusScope = CoroutineScope(SupervisorJob())
         }

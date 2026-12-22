@@ -28,17 +28,19 @@ import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.R
 import com.ichi2.anki.SyncBackend
-import com.ichi2.anki.cancelSync
+import com.ichi2.anki.applyCustomSyncCertificate
 import com.ichi2.anki.notifications.NotificationId
 import com.ichi2.anki.setLastSyncTimeToNow
 import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.utils.ext.trySetForeground
+import com.ichi2.utils.NetworkUtils
 import com.ichi2.utils.Permissions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.ankiweb.rsdroid.exceptions.BackendInterruptedException
 import timber.log.Timber
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -77,6 +79,14 @@ class SyncWorker(
             return it
         }
 
+        // The constraint set by `start` normally guarantees this, but the preference may have been
+        // changed since. Not a retry: it could loop on the metered network, and the sync is
+        // requested again the next time it's needed.
+        if (!Prefs.allowSyncOnMeteredConnections && NetworkUtils.isActiveNetworkMetered()) {
+            Timber.i("SyncWorker: syncing on metered connections is disabled; skipping")
+            return Result.failure()
+        }
+
         trySetForeground(getForegroundInfo())
 
         val hkey =
@@ -91,37 +101,105 @@ class SyncWorker(
             }
         val shouldSyncMedia = inputData.getBoolean(SYNC_MEDIA_KEY, false)
 
-        try {
-            syncCollection(auth, shouldSyncMedia)
-        } catch (cancellationException: CancellationException) {
-            cancelSync(CollectionManager.getBackend())
-            throw cancellationException
-        } catch (throwable: Throwable) {
-            Timber.w(throwable)
-            notify {
-                setContentTitle(applicationContext.getString(R.string.sync_error))
-                throwable.localizedMessage?.let { message ->
-                    setContentText(message)
+        val syncCompleted =
+            try {
+                // WorkManager may have started the process, so the certificate may not be set yet
+                applyCustomSyncCertificate()
+                syncCollection(auth, shouldSyncMedia)
+            } catch (cancellationException: CancellationException) {
+                // SyncBackend has already aborted the sync
+                Timber.i("SyncWorker: cancelled")
+                notificationManager?.cancel(NotificationId.SYNC)
+                throw cancellationException
+            } catch (interruptedException: BackendInterruptedException) {
+                // the user cancelled a sync in the foreground, which aborted this one: not an error
+                Timber.i(interruptedException, "SyncWorker: aborted")
+                notificationManager?.cancel(NotificationId.SYNC)
+                return Result.failure()
+            } catch (throwable: Throwable) {
+                Timber.w(throwable)
+                notify {
+                    setContentTitle(applicationContext.getString(R.string.sync_error))
+                    throwable.localizedMessage?.let { message ->
+                        setContentText(message)
+                    }
                 }
+                return Result.failure()
             }
-            return Result.failure()
-        }
         Timber.d("SyncWorker: cancelling notification")
         notificationManager?.cancel(NotificationId.SYNC)
 
-        Timber.d("SyncWorker: success")
-        setLastSyncTimeToNow()
+        Timber.d("SyncWorker: success. Collection synced: %b", syncCompleted)
+        if (syncCompleted) {
+            setLastSyncTimeToNow()
+        }
         return Result.success()
     }
 
+    /**
+     * @return whether the collection was synced. `false` if a one-way sync is required, as this is
+     * skipped
+     */
     private suspend fun syncCollection(
         auth: SyncAuth,
         syncMedia: Boolean,
-    ) {
+    ): Boolean {
         Timber.v("SyncWorker::syncCollection")
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val monitor =
-            scope.launch {
+        val response =
+            coroutineScope {
+                val monitor = launchProgressMonitor()
+                try {
+                    // media is synced by SyncMediaWorker
+                    SyncBackend.syncCollection(auth, syncMedia = false)
+                } finally {
+                    Timber.d("Collection sync completed. Cancelling monitor...")
+                    monitor.cancel()
+                }
+            }
+        val syncAuth =
+            if (response.hasNewEndpoint() && response.newEndpoint.isNotEmpty()) {
+                Timber.i("sync endpoint updated")
+                Prefs.currentSyncUri = response.newEndpoint
+                syncAuth {
+                    hkey = auth.hkey
+                    endpoint = response.newEndpoint
+                }
+            } else {
+                auth
+            }
+        Timber.i("Sync required: %s", response.required)
+        return when (response.required) {
+            // a successful sync returns this value
+            SyncCollectionResponse.ChangesRequired.NO_CHANGES -> {
+                withCol {
+                    _loadScheduler() // scheduler version may have changed
+                    notetypes.clearCache()
+                }
+                if (syncMedia) {
+                    syncMedia(syncAuth)
+                }
+                true
+            }
+            SyncCollectionResponse.ChangesRequired.FULL_SYNC,
+            SyncCollectionResponse.ChangesRequired.FULL_DOWNLOAD,
+            SyncCollectionResponse.ChangesRequired.FULL_UPLOAD,
+            -> {
+                Timber.d("One-way sync required: Skipping background sync")
+                false
+            }
+            SyncCollectionResponse.ChangesRequired.UNRECOGNIZED,
+            SyncCollectionResponse.ChangesRequired.NORMAL_SYNC,
+            null,
+            -> {
+                TODO("should never happen")
+            }
+        }
+    }
+
+    /** Shows the progress of the sync in a notification until cancelled */
+    private fun CoroutineScope.launchProgressMonitor() =
+        launch(Dispatchers.IO) {
+            try {
                 val backend = CollectionManager.getBackend()
                 var syncProgress: Progress.NormalSync? = null
                 while (true) {
@@ -133,50 +211,13 @@ class SyncWorker(
                     }
                     delay(100)
                 }
-            }
-        val response =
-            try {
-                withCol {
-                    SyncBackend.trackActiveSync {
-                        syncCollection(auth, syncMedia = false)
-                    }
-                }
-            } finally {
-                Timber.d("Collection sync completed. Cancelling monitor...")
-                monitor.cancel()
-            }
-        Timber.i("Sync required: %s", response.required)
-        when (response.required) {
-            // a successful sync returns this value
-            SyncCollectionResponse.ChangesRequired.NO_CHANGES -> {
-                withCol { _loadScheduler() } // scheduler version may have changed
-                if (!syncMedia) return
-                val syncAuth =
-                    if (response.hasNewEndpoint() && response.newEndpoint.isNotEmpty()) {
-                        Prefs.currentSyncUri = response.newEndpoint
-                        syncAuth {
-                            hkey = auth.hkey
-                            endpoint = response.newEndpoint
-                        }
-                    } else {
-                        auth
-                    }
-                syncMedia(syncAuth)
-            }
-            SyncCollectionResponse.ChangesRequired.FULL_SYNC,
-            SyncCollectionResponse.ChangesRequired.FULL_DOWNLOAD,
-            SyncCollectionResponse.ChangesRequired.FULL_UPLOAD,
-            -> {
-                Timber.d("One-way sync required: Skipping background sync")
-            }
-            SyncCollectionResponse.ChangesRequired.UNRECOGNIZED,
-            SyncCollectionResponse.ChangesRequired.NORMAL_SYNC,
-            null,
-            -> {
-                TODO("should never happen")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // failing to report progress must not fail the sync
+                Timber.w(e, "Failed to monitor sync progress")
             }
         }
-    }
 
     private fun syncMedia(auth: SyncAuth) {
         Timber.i("Enqueuing SyncMediaWorker")
@@ -235,15 +276,22 @@ class SyncWorker(
         private const val ENDPOINT_KEY = "endpoint"
         private const val SYNC_MEDIA_KEY = "syncMedia"
 
+        /**
+         * Enqueues a background sync, unless one is already enqueued or running.
+         *
+         * It waits for an unmetered network if the user hasn't allowed syncing on metered ones.
+         */
         fun start(
             context: Context,
             syncAuth: SyncAuth,
             syncMedia: Boolean,
         ) {
+            val networkType =
+                if (Prefs.allowSyncOnMeteredConnections) NetworkType.CONNECTED else NetworkType.UNMETERED
             val constraints =
                 Constraints
                     .Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiredNetworkType(networkType)
                     .build()
 
             val data =
