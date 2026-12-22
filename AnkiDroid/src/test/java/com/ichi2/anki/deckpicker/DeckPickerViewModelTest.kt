@@ -45,6 +45,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -403,6 +404,62 @@ class DeckPickerViewModelTest : RobolectricTest() {
                 viewModel.createDeckDialogState.value,
                 equalTo(DeckPickerViewModel.CreateDeckDialogState.Hidden),
             )
+        }
+
+    // endregion
+
+    // region DeckListState Tests
+
+    @Test
+    fun `deckListState - loading, new collection, loaded`() =
+        runTest {
+            ensureCollectionLoadIsSynchronous()
+            val viewModel = DeckPickerViewModel()
+            viewModel.deckListState.test {
+                assertEquals(DeckListState.Loading, awaitItem())
+
+                viewModel.updateDeckList().join()
+                assertEquals(DeckListState.NewCollection, awaitItem())
+
+                addDeck("Parent::Child")
+                viewModel.updateDeckList().join()
+                val loaded = assertIs<DeckListState.Loaded>(expectMostRecentItem())
+                assertEquals(listOf("Parent"), loaded.decks.map { it.fullDeckName })
+                assertTrue(loaded.hasSubDecks)
+            }
+        }
+
+    @Test
+    fun `deckListState - search without matches is loaded`() =
+        runTest {
+            val viewModel = DeckPickerViewModel()
+            addDeck("Deck")
+            viewModel.updateDeckList().join()
+
+            viewModel.deckListState.test {
+                assertIs<DeckListState.Loaded>(awaitItem())
+
+                viewModel.updateDeckFilter("no match")
+                assertEquals(DeckListState.Loaded(decks = emptyList(), hasSubDecks = false), awaitItem())
+
+                viewModel.updateDeckFilter("")
+                assertTrue(assertIs<DeckListState.Loaded>(awaitItem()).decks.isNotEmpty())
+            }
+        }
+
+    @Test
+    fun `deckListState - default deck with cards is not a new collection`() =
+        runTest {
+            val viewModel = DeckPickerViewModel()
+            addBasicNote()
+
+            viewModel.deckListState.test {
+                assertEquals(DeckListState.Loading, awaitItem())
+
+                viewModel.updateDeckList().join()
+
+                assertIs<DeckListState.Loaded>(awaitItem())
+            }
         }
 
     // endregion
@@ -821,9 +878,9 @@ class DeckPickerViewModelTest : RobolectricTest() {
             viewModel.handleStartup(environment)
 
             assertThat(
-                "startup response should be success",
-                viewModel.flowOfStartupResponse.value,
-                equalTo(DeckPickerViewModel.StartupResponse.Success),
+                "startup should be ready",
+                viewModel.startupState.value,
+                equalTo(StartupState.Ready),
             )
         }
 
@@ -837,15 +894,15 @@ class DeckPickerViewModelTest : RobolectricTest() {
 
             viewModel.handleStartup(environment)
 
-            val response = viewModel.flowOfStartupResponse.value
+            val response = viewModel.startupState.value
             assertThat(
                 "should request permissions",
                 response,
-                instanceOf(DeckPickerViewModel.StartupResponse.RequestPermissions::class.java),
+                instanceOf(StartupState.NeedsPermissions::class.java),
             )
             assertThat(
                 "permissions match",
-                (response as DeckPickerViewModel.StartupResponse.RequestPermissions).requiredPermissions,
+                (response as StartupState.NeedsPermissions).requiredPermissions,
                 equalTo(requiredPermissions),
             )
         }
@@ -863,15 +920,15 @@ class DeckPickerViewModelTest : RobolectricTest() {
             try {
                 viewModel.handleStartup(environment)
 
-                val response = viewModel.flowOfStartupResponse.value
+                val response = viewModel.startupState.value
                 assertThat(
                     "should have fatal error",
                     response,
-                    instanceOf(DeckPickerViewModel.StartupResponse.FatalError::class.java),
+                    instanceOf(StartupState.Failed::class.java),
                 )
                 assertThat(
                     "failure type is database locked",
-                    (response as DeckPickerViewModel.StartupResponse.FatalError).failure,
+                    (response as StartupState.Failed).failure,
                     equalTo(InitialActivity.StartupFailure.DatabaseLocked),
                 )
             } finally {
@@ -892,15 +949,15 @@ class DeckPickerViewModelTest : RobolectricTest() {
             try {
                 viewModel.handleStartup(environment)
 
-                val response = viewModel.flowOfStartupResponse.value
+                val response = viewModel.startupState.value
                 assertThat(
                     "should have fatal error",
                     response,
-                    instanceOf(DeckPickerViewModel.StartupResponse.FatalError::class.java),
+                    instanceOf(StartupState.Failed::class.java),
                 )
                 assertThat(
                     "failure type is SDCardNotMounted",
-                    (response as DeckPickerViewModel.StartupResponse.FatalError).failure,
+                    (response as StartupState.Failed).failure,
                     equalTo(InitialActivity.StartupFailure.SDCardNotMounted),
                 )
             } finally {
@@ -922,15 +979,15 @@ class DeckPickerViewModelTest : RobolectricTest() {
             try {
                 viewModel.handleStartup(environment)
 
-                val response = viewModel.flowOfStartupResponse.value
+                val response = viewModel.startupState.value
                 assertThat(
                     "should have fatal error",
                     response,
-                    instanceOf(DeckPickerViewModel.StartupResponse.FatalError::class.java),
+                    instanceOf(StartupState.Failed::class.java),
                 )
                 assertThat(
                     "failure type is DirectoryNotAccessible",
-                    (response as DeckPickerViewModel.StartupResponse.FatalError).failure,
+                    (response as StartupState.Failed).failure,
                     equalTo(InitialActivity.StartupFailure.DirectoryNotAccessible),
                 )
             } finally {

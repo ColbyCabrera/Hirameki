@@ -78,7 +78,7 @@ class PreferencesNavigationTest : InstrumentedTest() {
 
         val drawerButtonDescription = context.getString(R.string.navigation_drawer_open)
         // The DeckPicker top bar is only composed once the collection has opened
-        // (DeckPicker returns early from setContent while it is closed), which can take a
+        // (DeckPicker shows a loading screen until startup completes), which can take a
         // while on a cold emulator: 10s timed out on a slow runner, and 30s still flaked
         // once while the duplicate run passed. Wait up to 60s for the worst case.
         composeTestRule.waitUntil(timeoutMillis = 60_000) {

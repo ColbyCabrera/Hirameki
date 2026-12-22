@@ -7,7 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -24,6 +26,7 @@ import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.R
 import com.ichi2.anki.RobolectricTest
 import com.ichi2.anki.SyncIconState
+import com.ichi2.anki.deckpicker.DeckListState
 import com.ichi2.anki.deckpicker.DisplayDeckNode
 import com.ichi2.anki.libanki.sched.DeckNode
 import com.ichi2.anki.ui.compose.components.ADD_DECK_FAB_TAG
@@ -429,6 +432,25 @@ class DeckPickerScreenTest : RobolectricTest() {
     }
 
     @Test
+    fun loadingShowsProgress() {
+        setDeckPickerContent(deckListState = DeckListState.Loading)
+
+        composeTestRule.onNode(isIndeterminateProgress()).assertExists()
+    }
+
+    @Test
+    fun searchWithoutMatchesIsNotLoadingOrANewCollection() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+        setDeckPickerContent(deckListState = DeckListState.Loaded(decks = emptyList(), hasSubDecks = false))
+
+        composeTestRule.onNode(isIndeterminateProgress()).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.no_cards_placeholder_title)).assertDoesNotExist()
+    }
+
+    private fun isIndeterminateProgress() = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
+
+    @Test
     fun clickSyncInvokesRefreshCallback() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val syncLabel = context.getString(R.string.sync_now)
@@ -488,7 +510,8 @@ class DeckPickerScreenTest : RobolectricTest() {
 
     private fun setDeckPickerContent(
         deck: DisplayDeckNode? = null,
-        decks: List<DisplayDeckNode> = deck?.let { listOf(it) } ?: emptyList(),
+        deckListState: DeckListState =
+            deck?.let { DeckListState.Loaded(decks = listOf(it), hasSubDecks = false) } ?: DeckListState.NewCollection,
         deckRowActions: DeckRowActions = emptyDeckRowActions(),
         fabActions: FabActions = emptyFabActions(),
         moreOptionsMenuActions: MoreOptionsMenuActions = emptyMoreOptionsMenuActions(),
@@ -496,7 +519,6 @@ class DeckPickerScreenTest : RobolectricTest() {
         onNavigationIconClick: () -> Unit = {},
         searchQuery: String = "",
         onSearchQueryChanged: (String) -> Unit = {},
-        isInInitialState: Boolean = decks.isEmpty(),
     ) {
         composeTestRule.setContent {
             var currentSearchQuery by remember { mutableStateOf(searchQuery) }
@@ -504,7 +526,7 @@ class DeckPickerScreenTest : RobolectricTest() {
             AnkiDroidTheme {
                 DeckPickerScreen(
                     fragmented = false,
-                    decks = decks,
+                    deckListState = deckListState,
                     isSyncing = false,
                     onRefresh = onRefresh,
                     searchQuery = currentSearchQuery,
@@ -522,7 +544,6 @@ class DeckPickerScreenTest : RobolectricTest() {
                     requestSearchFocus = false,
                     onSearchFocusRequested = {},
                     syncState = SyncIconState.Normal,
-                    isInInitialState = isInInitialState,
                 )
             }
         }

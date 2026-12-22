@@ -29,6 +29,7 @@ import com.ichi2.anki.RobolectricTest.CollectionStorageMode.ON_DISK
 import com.ichi2.anki.common.annotations.UseContextParameter
 import com.ichi2.anki.common.time.MockTime
 import com.ichi2.anki.common.time.TimeManager
+import com.ichi2.anki.deckpicker.StartupState
 import com.ichi2.anki.dialogs.DialogHandler
 import com.ichi2.anki.libanki.Card
 import com.ichi2.anki.libanki.Collection
@@ -77,6 +78,8 @@ import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowMediaPlayer
 import timber.log.Timber
 import kotlin.test.assertNotNull
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 // Add this line:
 @Config(sdk = [34])
@@ -273,6 +276,25 @@ open class RobolectricTest :
         fun advanceRobolectricLooper() {
             Shadows.shadowOf(Looper.getMainLooper()).runToEndOfTasks()
         }
+
+        /** Runs the main looper until [condition] is met by work on another thread */
+        fun advanceRobolectricLooperUntil(condition: () -> Boolean) {
+            val deadline = TimeSource.Monotonic.markNow() + 30.seconds
+            while (!condition()) {
+                check(deadline.hasNotPassedNow()) { "Timed out waiting for condition" }
+                advanceRobolectricLooper()
+                Thread.yield()
+            }
+        }
+
+        /**
+         * Waits for the startup check of a resumed [DeckPicker], and for its result to be handled.
+         * Only needed if [ioDispatcher] is a real dispatcher: otherwise this is complete after `onResume`
+         */
+        fun DeckPicker.awaitStartup() =
+            advanceRobolectricLooperUntil {
+                viewModel.startupState.value != StartupState.Loading && !viewModel.hasPendingStartupResult
+            }
 
         @JvmStatic // Using protected members which are not @JvmStatic in the superclass companion is unsupported yet
         protected fun <T : AnkiActivity?> startActivityNormallyOpenCollectionWithIntent(

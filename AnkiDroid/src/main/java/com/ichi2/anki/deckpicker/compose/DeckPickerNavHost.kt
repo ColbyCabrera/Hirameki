@@ -32,6 +32,7 @@ import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -64,11 +65,13 @@ import com.ichi2.anki.R
 import com.ichi2.anki.SyncIconState
 import com.ichi2.anki.browser.CardBrowserActionHandler
 import com.ichi2.anki.browser.CardBrowserViewModel
+import com.ichi2.anki.deckpicker.DeckListState
 import com.ichi2.anki.deckpicker.DeckPickerComposeEffect
 import com.ichi2.anki.deckpicker.DeckPickerViewModel
 import com.ichi2.anki.deckpicker.DeckSelectionResult
 import com.ichi2.anki.deckpicker.DeckSelectionType
 import com.ichi2.anki.deckpicker.DisplayDeckNode
+import com.ichi2.anki.deckpicker.StartupState
 import com.ichi2.anki.dialogs.compose.AnalyticsOptInDialog
 import com.ichi2.anki.dialogs.compose.BackupNoSpaceLeftDialog
 import com.ichi2.anki.dialogs.compose.ConfirmDeleteDeckDialog
@@ -95,6 +98,7 @@ import com.ichi2.anki.preferences.PreferencesActivity
 import com.ichi2.anki.ui.compose.LocalNetworkPermissionDialogState
 import com.ichi2.anki.ui.compose.LocalNetworkPermissionPermanentlyDeniedDialog
 import com.ichi2.anki.ui.compose.LocalNetworkPermissionRationaleDialog
+import com.ichi2.anki.ui.compose.components.LoadingIndicator
 import com.ichi2.anki.ui.compose.contribute.ContributeScreen
 import com.ichi2.anki.ui.compose.help.HelpScreen
 import com.ichi2.anki.ui.compose.navigation.AnkiNavigationRail
@@ -107,14 +111,13 @@ import com.ichi2.anki.ui.compose.CongratsScreen as CongratsComposable
  */
 private data class DeckPickerDrawerState(
     val fragmented: Boolean,
-    val deckList: DeckPickerViewModel.FlattenedDeckList,
+    val deckListState: DeckListState,
     val isSyncing: Boolean,
     val searchQuery: String,
     val studyOptionsData: StudyOptionsData?,
     val requestSearchFocus: Boolean,
     val snackbarHostState: SnackbarHostState,
     val syncState: SyncIconState,
-    val isInInitialState: Boolean?,
     val drawerState: DrawerState,
 )
 
@@ -215,11 +218,8 @@ fun DeckPickerNavHost(
     onAddSharedDeck: () -> Unit,
     onAddFilteredDeck: () -> Unit,
     onShowDialogFragment: (DialogFragment) -> Unit,
-    onLoginToAnkiWeb: () -> Unit,
-    onLocalNetworkPermissionRequest: (ConflictResolution?) -> Unit,
     onImport: () -> Unit,
     onExport: () -> Unit,
-    onFinish: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val fragmentActivity = context as? FragmentActivity
@@ -409,22 +409,38 @@ fun DeckPickerNavHost(
             style = if (fragmented) PredictiveBackStyle.Pane else PredictiveBackStyle.Window,
         )
     }
-
-    DeckPickerDialogs(
-        viewModel = viewModel,
-        onLoginToAnkiWeb = onLoginToAnkiWeb,
-        onLocalNetworkPermissionRequest = onLocalNetworkPermissionRequest,
-        onFinish = onFinish,
-    )
 }
 
 /**
- * Deck picker dialogs, drawn above [NavDisplay] so they appear on every route, such as when the
- * tablet card browser asks for a new filtered deck.
+ * Shown in place of [DeckPickerNavHost] while the collection can't be used.
+ *
+ * Progress is only shown while startup is running. Afterwards, whatever closed the collection or
+ * needs the user to act shows its own UI above this.
  */
 @Composable
-private fun DeckPickerDialogs(
+fun DeckPickerLoadingScreen(
+    startupState: StartupState,
+    modifier: Modifier = Modifier,
+) {
+    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        when (startupState) {
+            StartupState.Loading -> LoadingIndicator()
+            // Ready: a restore, import or sync closed the collection, and shows its own progress
+            StartupState.Ready, is StartupState.NeedsPermissions, is StartupState.Failed -> {}
+        }
+    }
+}
+
+/**
+ * Deck picker dialogs. Hosted beside [DeckPickerNavHost] so they appear on every route, such as when
+ * the tablet card browser asks for a new filtered deck, and while the collection is closed.
+ *
+ * @param canUseCollection Whether to show the dialogs which read the collection
+ */
+@Composable
+fun DeckPickerDialogs(
     viewModel: DeckPickerViewModel,
+    canUseCollection: Boolean,
     onLoginToAnkiWeb: () -> Unit,
     onLocalNetworkPermissionRequest: (ConflictResolution?) -> Unit,
     onFinish: () -> Unit,
@@ -496,21 +512,6 @@ private fun DeckPickerDialogs(
         )
     }
 
-    when (val state = createDeckDialogState) {
-        is DeckPickerViewModel.CreateDeckDialogState.Visible -> {
-            CreateDeckDialog(
-                onDismissRequest = { viewModel.dismissCreateDeckDialog() },
-                onConfirm = { name -> viewModel.createDeck(name, state) },
-                dialogType = state.type,
-                title = stringResource(state.titleResId),
-                initialDeckName = state.initialName,
-                validateDeckName = { viewModel.validateDeckName(it, state) },
-            )
-        }
-
-        DeckPickerViewModel.CreateDeckDialogState.Hidden -> {}
-    }
-
     if (showNoSpaceLeftDialog) {
         NoSpaceLeftDialog(
             onDismissRequest = { viewModel.setShowNoSpaceLeftDialog(false) },
@@ -534,6 +535,23 @@ private fun DeckPickerDialogs(
                 viewModel.setAnalyticsOptIn(optIn)
             },
         )
+    }
+
+    if (!canUseCollection) return
+
+    when (val state = createDeckDialogState) {
+        is DeckPickerViewModel.CreateDeckDialogState.Visible -> {
+            CreateDeckDialog(
+                onDismissRequest = { viewModel.dismissCreateDeckDialog() },
+                onConfirm = { name -> viewModel.createDeck(name, state) },
+                dialogType = state.type,
+                title = stringResource(state.titleResId),
+                initialDeckName = state.initialName,
+                validateDeckName = { viewModel.validateDeckName(it, state) },
+            )
+        }
+
+        DeckPickerViewModel.CreateDeckDialogState.Hidden -> {}
     }
 
     showDeleteDeckConfirmation?.let { state ->
@@ -577,13 +595,12 @@ private fun DeckPickerMainContent(
         viewModel.updateDeckList()
         onPauseOrDispose {}
     }
-    val deckList by viewModel.flowOfDeckList.collectAsStateWithLifecycle(
-        initialValue = DeckPickerViewModel.FlattenedDeckList(emptyList(), false),
-    )
-    val isInInitialState by viewModel.flowOfDeckListInInitialState.collectAsStateWithLifecycle()
+    val deckListState by viewModel.deckListState.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     var searchQuery by remember { mutableStateOf("") }
+    // The ViewModel outlives the query. Without this, a leftover filter hides decks with no visible cause
+    LaunchedEffect(viewModel) { viewModel.updateDeckFilter(searchQuery) }
     var requestSearchFocus by remember { mutableStateOf(false) }
     val studyOptionsData by viewModel.studyOptionsData.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -636,14 +653,13 @@ private fun DeckPickerMainContent(
     val deckPickerDrawerState =
         DeckPickerDrawerState(
             fragmented = fragmented,
-            deckList = deckList,
+            deckListState = deckListState,
             isSyncing = isSyncing,
             searchQuery = searchQuery,
             studyOptionsData = studyOptionsData,
             requestSearchFocus = requestSearchFocus,
             snackbarHostState = snackbarHostState,
             syncState = syncState,
-            isInInitialState = isInInitialState,
             drawerState = drawerState,
         )
 
@@ -722,7 +738,7 @@ private fun DeckPickerScreenContent(
 ) {
     DeckPickerScreen(
         fragmented = state.fragmented,
-        decks = state.deckList.data,
+        deckListState = state.deckListState,
         isSyncing = state.isSyncing,
         onRefresh = actions.onSync,
         searchQuery = state.searchQuery,
@@ -764,7 +780,6 @@ private fun DeckPickerScreenContent(
         onSearchFocusRequested = actions.onSearchFocusRequested,
         snackbarHostState = state.snackbarHostState,
         syncState = state.syncState,
-        isInInitialState = state.isInInitialState,
     )
 }
 

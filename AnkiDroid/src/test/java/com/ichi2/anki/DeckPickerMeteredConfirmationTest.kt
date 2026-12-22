@@ -49,8 +49,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 
 @RunWith(AndroidJUnit4::class)
 class DeckPickerMeteredConfirmationTest : RobolectricTest() {
@@ -292,15 +290,6 @@ class DeckPickerMeteredConfirmationTest : RobolectricTest() {
             releaseQuery.countDown()
             unmockkStatic("com.ichi2.anki.CoroutineHelpersKt")
             unmockkObject(backend)
-        }
-    }
-
-    private fun advanceRobolectricLooperUntil(condition: () -> Boolean) {
-        val deadline = TimeSource.Monotonic.markNow() + 30.seconds
-        while (!condition()) {
-            check(deadline.hasNotPassedNow()) { "Timed out waiting for condition" }
-            advanceRobolectricLooper()
-            Thread.yield()
         }
     }
 }

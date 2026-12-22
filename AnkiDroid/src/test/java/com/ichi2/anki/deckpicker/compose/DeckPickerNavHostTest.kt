@@ -36,6 +36,7 @@ import com.ichi2.anki.RobolectricTest
 import com.ichi2.anki.browser.CardBrowserActionHandler
 import com.ichi2.anki.browser.CardBrowserViewModel
 import com.ichi2.anki.browser.SharedPreferencesLastDeckIdRepository
+import com.ichi2.anki.deckpicker.DeckListState
 import com.ichi2.anki.deckpicker.DeckPickerViewModel
 import com.ichi2.anki.navigation.CardBrowserScreen
 import com.ichi2.anki.navigation.CongratsScreen
@@ -60,6 +61,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import kotlin.test.assertIs
 import com.ichi2.anki.ui.compose.CongratsScreen as CongratsComposable
 
 @RunWith(AndroidJUnit4::class)
@@ -85,6 +87,18 @@ class DeckPickerNavHostTest : RobolectricTest() {
         fun pressBack() {
             checkNotNull(backDispatcherProvider()).onBackPressed()
         }
+    }
+
+    @Test
+    fun leftoverDeckFilterIsClearedAsTheSearchBarIsEmpty() {
+        addDeck("Deck")
+        val viewModel = DeckPickerViewModel()
+        viewModel.updateDeckFilter("no match")
+
+        setNavHostContent(viewModel = viewModel)
+        composeTestRule.waitForIdle()
+
+        assertTrue(assertIs<DeckListState.Loaded>(viewModel.deckListState.value).decks.isNotEmpty())
     }
 
     private fun string(resId: Int): String = InstrumentationRegistry.getInstrumentation().targetContext.getString(resId)
@@ -147,10 +161,15 @@ class DeckPickerNavHostTest : RobolectricTest() {
                     onAddSharedDeck = {},
                     onAddFilteredDeck = {},
                     onShowDialogFragment = {},
-                    onLoginToAnkiWeb = {},
-                    onLocalNetworkPermissionRequest = {},
                     onImport = {},
                     onExport = {},
+                )
+                DeckPickerDialogs(
+                    viewModel = viewModel,
+                    canUseCollection = true,
+                    onLoginToAnkiWeb = {},
+                    onLocalNetworkPermissionRequest = {},
+                    onFinish = {},
                 )
             }
         }
