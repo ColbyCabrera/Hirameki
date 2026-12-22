@@ -12,16 +12,6 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AsyncDialogFragmentsTest {
     @Test
-    fun `SyncErrorDialog does not require context`() {
-        for (dialogType in SyncErrorDialog.Type.entries) {
-            val instance = SyncErrorDialog.newInstance(dialogType, dialogMessage = null)
-
-            assertDoesNotThrow("$dialogType message required a context") { instance.notificationMessage }
-            assertDoesNotThrow("$dialogType title required a context") { instance.notificationTitle }
-        }
-    }
-
-    @Test
     fun `DatabaseErrorDialog does not require context`() {
         for (dialogType in DatabaseErrorDialog.DatabaseErrorDialogType.entries) {
             val instance = DatabaseErrorDialog.newInstance(dialogType)

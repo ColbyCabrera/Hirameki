@@ -106,18 +106,6 @@ object SyncBackend {
     }
 
     /**
-     * Runs [block] while holding the process-wide sync lock, without aborting when the caller is
-     * cancelled. Not reentrant.
-     *
-     * For [DeckPicker]'s foreground sync, which still runs in the activity's `lifecycleScope`:
-     * tying it to cancellation would abort the sync if the activity is recreated.
-     */
-    internal suspend fun <T> withActiveSyncLock(block: suspend () -> T): T {
-        assertNotOnCollectionQueue("SyncBackend.withActiveSyncLock")
-        return syncMutex.withLock { block() }
-    }
-
-    /**
      * Logs in to the sync server, off [CollectionManager]'s serial queue.
      *
      * Cancelling the caller aborts the request.
@@ -160,6 +148,46 @@ object SyncBackend {
                 // the caller may have been cancelled while waiting for the queue
                 syncOp.ensureActive()
                 trackActiveSync { this.syncCollection(auth, syncMedia) }
+            }
+        }
+    }
+
+    /**
+     * Replaces the server's collection with the local one if [upload], or the local collection with
+     * the server's, on [CollectionManager]'s serial queue. The local collection is backed up before
+     * it is replaced.
+     *
+     * Cancelling the caller aborts the transfer, which leaves the replaced collection unchanged.
+     *
+     * @param serverUsn see [SyncCollectionResponse.getServerMediaUsn]. `null` if media isn't synced
+     */
+    suspend fun fullUploadOrDownload(
+        auth: SyncAuth,
+        upload: Boolean,
+        serverUsn: Int?,
+    ) {
+        assertNotOnCollectionQueue("SyncBackend.fullUploadOrDownload")
+        val backend = withContext(Dispatchers.IO) { CollectionManager.getBackend() }
+        runAbortableSyncOp(backend) {
+            val syncOp = this
+            withCol {
+                // the caller may have been cancelled while waiting for the queue
+                syncOp.ensureActive()
+                if (!upload) {
+                    createBackup(
+                        BackupManager.getBackupDirectoryFromCollection(colDb),
+                        force = true,
+                        waitForCompletion = true,
+                    )
+                    // a backup can't be aborted, so the caller may have been cancelled during it
+                    syncOp.ensureActive()
+                }
+                close(downgrade = false, forFullSync = true)
+                try {
+                    trackActiveSync { this.fullUploadOrDownload(auth, upload = upload, serverUsn = serverUsn) }
+                } finally {
+                    reopen(afterFullSync = true)
+                }
             }
         }
     }

@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
-import com.ichi2.anki.ConflictResolution
 import com.ichi2.anki.R
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
 import com.ichi2.anki.utils.ext.displayHost
@@ -25,8 +24,6 @@ sealed interface LocalNetworkPermissionDialogState {
 
     data class Rationale(
         override val endpoint: String?,
-        /** Chosen conflict resolution to resume with, when the dialog defers a sync. */
-        val conflict: ConflictResolution? = null,
     ) : LocalNetworkPermissionDialogState
 
     data class PermanentlyDenied(

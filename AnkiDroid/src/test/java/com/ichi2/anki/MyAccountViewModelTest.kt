@@ -98,8 +98,9 @@ class MyAccountViewModelTest : RobolectricTest() {
 
         assertFalse(viewModel.state.value.isLoginLoading)
         returned.awaitOrFail()
-        // completes once the cancelled login has released the lock
-        runBlocking { SyncBackend.withActiveSyncLock { } }
+        // waits for the lock, which the cancelled login must have released
+        every { backend.syncLogin(any<SyncLoginRequest>()) } returns auth
+        runBlocking { SyncBackend.login("other", "password", endpoint = null) }
         Thread.sleep(100) // allow the login to handle its cancellation
         assertNull(viewModel.state.value.loginError)
         assertFalse(viewModel.state.value.isLoggedIn)

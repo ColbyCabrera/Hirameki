@@ -801,9 +801,6 @@ class DeckPickerViewModelTest : RobolectricTest() {
     fun `migrated effects - emit correctly`() =
         runTest {
             viewModel.effects.test {
-                viewModel.sync()
-                assertThat("is Sync", awaitItem(), instanceOf(DeckPickerEffect.Sync::class.java))
-
                 viewModel.openReviewer()
                 assertThat(
                     "is NavigateToReviewer",

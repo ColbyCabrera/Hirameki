@@ -22,7 +22,7 @@ abstract class AsyncDialogFragment : AnalyticsDialogFragment() {
         try {
             resources
         } catch (e: IllegalStateException) {
-            // Fragment SyncErrorDialog not attached to a context.
+            // Fragment DatabaseErrorDialog not attached to a context.
             // this will occur when obtaining `notificationTitle`/`notificationMessage` and
             // the app is in the background
             Timber.i("resources failure. Likely due to app backgrounded")

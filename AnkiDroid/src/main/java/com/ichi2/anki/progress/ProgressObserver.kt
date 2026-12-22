@@ -74,7 +74,6 @@ fun <M : Any> ObserveProgress(
     resolveMessage: Context.(M) -> String,
 ) {
     val context = LocalContext.current
-    val window = LocalActivity.current?.window
     val lifecycleOwner = LocalLifecycleOwner.current
 
     // Persists across configuration changes so an already-visible dialog does not disappear for
@@ -109,16 +108,7 @@ fun <M : Any> ObserveProgress(
 
     val isActive = activeState != null
 
-    DisposableEffect(window, isActive) {
-        if (window != null && isActive) {
-            window.blockTouches()
-            onDispose { window.unblockTouches() }
-        } else {
-            onDispose {}
-        }
-    }
-
-    BlockBackWhileActive(enabled = isActive)
+    BlockInputWhileActive(isActive)
 
     // Keyed on `isActive` (not `activeState`) so rapid mid-operation message/amount updates do not
     // restart the anti-flash delay.
@@ -139,6 +129,22 @@ fun <M : Any> ObserveProgress(
             onCancel = { progressManager.requestCancel() },
         )
     }
+}
+
+/** Ignores touches and back navigation in the activity's window. Dialogs have their own window */
+@Composable
+internal fun BlockInputWhileActive(isActive: Boolean) {
+    val window = LocalActivity.current?.window
+    DisposableEffect(window, isActive) {
+        if (window != null && isActive) {
+            window.blockTouches()
+            onDispose { window.unblockTouches() }
+        } else {
+            onDispose {}
+        }
+    }
+
+    BlockBackWhileActive(enabled = isActive)
 }
 
 @Composable

@@ -3,37 +3,38 @@
 
 package com.ichi2.anki
 
-import android.content.DialogInterface
 import android.content.Intent
-import androidx.appcompat.app.AlertDialog
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.content.edit
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import anki.sync.SyncAuth
 import anki.sync.SyncStatusResponse
+import com.ichi2.anki.deckpicker.SyncPhase
 import com.ichi2.anki.dialogs.BackupPromptDialog
-import com.ichi2.anki.dialogs.MeteredSyncDialog
 import com.ichi2.anki.preferences.sharedPrefs
 import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.settings.enums.ShouldFetchMedia
 import com.ichi2.testutils.BackupManagerTestUtilities
+import com.ichi2.testutils.MockSyncBackend
+import com.ichi2.testutils.MockSyncBackend.verifyFullSyncs
+import com.ichi2.testutils.MockSyncBackend.verifyMediaSyncs
+import com.ichi2.testutils.MockSyncBackend.verifySyncs
 import com.ichi2.utils.NetworkUtils
-import io.mockk.Runs
+import io.mockk.coVerify
 import io.mockk.every
-import io.mockk.just
 import io.mockk.mockkObject
-import io.mockk.mockkStatic
 import io.mockk.unmockkObject
-import io.mockk.unmockkStatic
-import io.mockk.verify
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -41,13 +42,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.android.controller.ActivityController
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
@@ -77,8 +74,7 @@ class DeckPickerMeteredConfirmationTest : RobolectricTest() {
         every { NetworkUtils.isActiveNetworkMetered() } answers { metered }
         every { NetworkUtils.isOnline } returns true
 
-        mockkStatic("com.ichi2.anki.SyncKt")
-        every { any<DeckPicker>().handleNewSync(any(), any()) } just Runs
+        MockSyncBackend.install()
 
         controller = Robolectric.buildActivity(DeckPicker::class.java, Intent()).setup()
         saveControllerForCleanup(controller)
@@ -86,136 +82,124 @@ class DeckPickerMeteredConfirmationTest : RobolectricTest() {
 
     @After
     fun tearDownMeteredSyncTest() {
-        unmockkStatic("com.ichi2.anki.SyncKt")
+        MockSyncBackend.uninstall()
         unmockkObject(NetworkUtils)
     }
 
     @Test
     fun `recreation retains metered sync confirmation, media choice, and checkbox state`() {
-        val deckPicker = controller.get()
-        deckPicker.sync()
-        advanceRobolectricLooper()
+        controller.get().sync()
+        assertMeteredDialogShown(true)
 
-        val initialDialog = assertIs<MeteredSyncDialog>(deckPicker.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
-        assertNotNull(initialDialog.dialog)
-
-        val checkBoxMatcher = isToggleable() and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)
-        composeTestRule
-            .onNode(checkBoxMatcher)
-            .assertIsOff()
-            .performClick()
-            .assertIsOn()
-        composeTestRule.waitForIdle()
+        checkBox().assertIsOff().performClick().assertIsOn()
         assertTrue(Prefs.allowSyncOnMeteredConnections)
 
         // Change sync-media pref before recreation; the retained dialog keeps the original media choice
-        editPreferences {
-            putString(getResourceString(R.string.sync_fetch_media_key), getResourceString(ShouldFetchMedia.NEVER.entryResId))
-        }
+        setFetchMedia(ShouldFetchMedia.NEVER)
         controller.recreate()
         advanceRobolectricLooper()
 
-        val recreated = controller.get()
-        val recreatedDialog =
-            assertIs<MeteredSyncDialog>(recreated.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
-        val alertDialog = assertIs<AlertDialog>(recreatedDialog.dialog)
-        composeTestRule.onNode(isToggleable() and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)).assertIsOn()
+        assertMeteredDialogShown(true)
+        checkBox().assertIsOn()
 
-        alertDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        advanceRobolectricLooper()
+        clickContinue()
 
-        verify(exactly = 1) {
-            recreated.handleNewSync(null, true)
-        }
-        assertNull(recreated.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
+        verifySyncs(1)
+        verifyMediaSyncs(1)
+        assertMeteredDialogShown(false)
+    }
+
+    @Test
+    fun `unchecking the checkbox asks again`() {
+        controller.get().sync()
+
+        checkBox()
+            .performClick()
+            .assertIsOn()
+            .performClick()
+            .assertIsOff()
+
+        assertFalse(Prefs.allowSyncOnMeteredConnections)
+        assertEquals(SyncPhase.AwaitingMeteredConfirmation(syncMedia = true), syncPhase)
     }
 
     @Test
     fun `cancel dismisses metered dialog without syncing`() {
         val deckPicker = controller.get()
         deckPicker.sync()
-        advanceRobolectricLooper()
+        assertMeteredDialogShown(true)
 
-        val dialogFragment = assertIs<MeteredSyncDialog>(deckPicker.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
-        val alertDialog = assertIs<AlertDialog>(dialogFragment.dialog)
+        composeTestRule.onNodeWithText(getResourceString(R.string.dialog_cancel)).performClick()
 
-        alertDialog.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
-        advanceRobolectricLooper()
-
-        verify(exactly = 0) {
-            deckPicker.handleNewSync(any(), any())
-        }
+        verifySyncs(0)
         assertFalse(deckPicker.viewModel.isSyncing.value)
-        assertEquals(null, deckPicker.viewModel.deferredMeteredSyncMedia)
-        assertNull(deckPicker.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
+        assertEquals(SyncPhase.Idle, syncPhase)
+        assertMeteredDialogShown(false)
     }
 
     @Test
     fun `deferred metered confirmation shows when resumed`() {
-        val deckPicker = controller.get()
-        controller.pause()
+        controller.pause().stop()
 
-        deckPicker.sync()
+        controller.get().sync()
         advanceRobolectricLooper()
 
-        assertNull(deckPicker.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
-        assertEquals(true, deckPicker.viewModel.deferredMeteredSyncMedia)
+        assertMeteredDialogShown(false)
+        assertEquals(SyncPhase.AwaitingMeteredConfirmation(syncMedia = true), syncPhase)
 
-        controller.resume()
+        controller.start().resume()
         advanceRobolectricLooper()
 
-        assertNotNull(deckPicker.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
-        assertNull(deckPicker.viewModel.deferredMeteredSyncMedia)
+        assertMeteredDialogShown(true)
     }
 
     @Test
     fun `sync from login on a metered network waits for confirmation`() {
-        val loginController =
+        controller =
             Robolectric.buildActivity(DeckPicker::class.java, Intent().putExtra(DeckPicker.INTENT_SYNC_FROM_LOGIN, true)).setup()
-        saveControllerForCleanup(loginController)
+        saveControllerForCleanup(controller)
         advanceRobolectricLooper()
 
-        val deckPicker = loginController.get()
-        assertNotNull(deckPicker.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
-        verify(exactly = 0) { deckPicker.handleNewSync(any(), any()) }
+        assertMeteredDialogShown(true)
+        verifySyncs(0)
     }
 
     @Test
     fun `unmetered sync does not show a warning`() {
         metered = false
-        val deckPicker = controller.get()
 
-        deckPicker.sync()
+        controller.get().sync()
         advanceRobolectricLooper()
 
-        assertNull(deckPicker.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
-        verify(exactly = 1) { deckPicker.handleNewSync(null, true) }
+        assertMeteredDialogShown(false)
+        verifySyncs(1)
+        verifyMediaSyncs(1)
     }
 
     @Test
     fun `allowed metered sync does not show a warning`() {
         Prefs.allowSyncOnMeteredConnections = true
-        val deckPicker = controller.get()
 
-        deckPicker.sync()
+        controller.get().sync()
         advanceRobolectricLooper()
 
-        assertNull(deckPicker.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
-        verify(exactly = 1) { deckPicker.handleNewSync(null, true) }
+        assertMeteredDialogShown(false)
+        verifySyncs(1)
+        verifyMediaSyncs(1)
     }
 
     @Test
     fun `conflict retries skip the warning`() {
-        val deckPicker = controller.get()
-
         for (conflict in ConflictResolution.entries) {
-            deckPicker.viewModel.isSyncing.value = false
-            deckPicker.sync(conflict)
+            controller.get().sync(conflict)
             advanceRobolectricLooper()
-            verify(exactly = 1) { deckPicker.handleNewSync(conflict, true) }
+            coVerify(exactly = 1) {
+                SyncBackend.fullUploadOrDownload(any(), upload = conflict == ConflictResolution.FULL_UPLOAD, serverUsn = null)
+            }
         }
 
-        assertNull(deckPicker.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
+        verifyFullSyncs(2)
+        assertMeteredDialogShown(false)
     }
 
     @Test
@@ -223,73 +207,85 @@ class DeckPickerMeteredConfirmationTest : RobolectricTest() {
         controller.recreate()
         advanceRobolectricLooper()
 
-        val recreated = controller.get()
-        assertNull(recreated.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
-        verify(exactly = 0) { recreated.handleNewSync(any(), any()) }
+        assertMeteredDialogShown(false)
+        verifySyncs(0)
     }
 
     @Test
     fun `pending confirmation blocks repeated requests after changing to an unmetered network`() {
         val deckPicker = controller.get()
         deckPicker.sync()
-        advanceRobolectricLooper()
-        val dialog = assertIs<MeteredSyncDialog>(deckPicker.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
+        val phase = syncPhase
+        assertMeteredDialogShown(true)
         metered = false
-        editPreferences {
-            putString(getResourceString(R.string.sync_fetch_media_key), getResourceString(ShouldFetchMedia.NEVER.entryResId))
-        }
+        setFetchMedia(ShouldFetchMedia.NEVER)
 
         deckPicker.sync()
         advanceRobolectricLooper()
 
-        assertEquals(dialog, deckPicker.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
-        verify(exactly = 0) { deckPicker.handleNewSync(any(), any()) }
-        assertIs<AlertDialog>(dialog.dialog).getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        advanceRobolectricLooper()
-        verify(exactly = 1) { deckPicker.handleNewSync(null, true) }
+        assertSame(phase, syncPhase)
+        assertMeteredDialogShown(true)
+        verifySyncs(0)
+        clickContinue()
+        verifySyncs(1)
+        verifyMediaSyncs(1)
     }
 
     @Test
     fun `confirmation opened during the automatic status query blocks media only completion`() {
-        getPreferences().edit {
-            putBoolean(getResourceString(R.string.automatic_sync_choice_key), true)
-            putString(getResourceString(R.string.sync_fetch_media_key), getResourceString(ShouldFetchMedia.NEVER.entryResId))
-        }
+        getPreferences().edit { putBoolean(getResourceString(R.string.automatic_sync_choice_key), true) }
+        setFetchMedia(ShouldFetchMedia.NEVER)
         Prefs.lastSyncTime = 0
         metered = false
-        val backend = CollectionManager.getBackend()
-        mockkObject(backend)
-        val queryEntered = CountDownLatch(1)
-        val releaseQuery = CountDownLatch(1)
-        every { backend.syncStatus(any<SyncAuth>()) } answers {
-            queryEntered.countDown()
-            check(releaseQuery.await(30, TimeUnit.SECONDS))
-            SyncStatusResponse.newBuilder().setRequired(SyncStatusResponse.Required.NO_CHANGES).build()
+        val queryEntered = CompletableDeferred<Unit>()
+        val releaseQuery = CompletableDeferred<Unit>()
+        MockSyncBackend.mockStatus {
+            queryEntered.complete(Unit)
+            // the response of a request which can't be cancelled
+            withContext(NonCancellable) { releaseQuery.await() }
+            SyncStatusResult.Success(
+                SyncStatusResponse.newBuilder().setRequired(SyncStatusResponse.Required.NO_CHANGES).build(),
+            )
         }
-        val activityTasks = mutableListOf<Job>()
-        mockkStatic("com.ichi2.anki.CoroutineHelpersKt")
-        every { any<DeckPicker>().launchCatchingTask(any(), any(), any()) } answers {
-            callOriginal().also(activityTasks::add)
-        }
-        try {
-            val autoSyncController = Robolectric.buildActivity(DeckPicker::class.java, Intent()).setup()
-            saveControllerForCleanup(autoSyncController)
-            advanceRobolectricLooperUntil { queryEntered.count == 0L }
-            metered = true
-            val deckPicker = autoSyncController.get()
-            deckPicker.sync()
-            advanceRobolectricLooper()
-            assertNotNull(deckPicker.supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG))
+        controller = Robolectric.buildActivity(DeckPicker::class.java, Intent()).setup()
+        saveControllerForCleanup(controller)
+        advanceRobolectricLooper()
+        assertTrue(queryEntered.isCompleted, "the automatic sync should have started")
 
-            releaseQuery.countDown()
-            advanceRobolectricLooperUntil { activityTasks.all { it.isCompleted } }
+        metered = true
+        controller.get().sync()
+        assertMeteredDialogShown(true)
+        releaseQuery.complete(Unit)
+        advanceRobolectricLooper()
 
-            verify(exactly = 0) { deckPicker.handleNewSync(any(), any()) }
-            assertEquals(0L, Prefs.lastSyncTime, "Pending confirmation must stop automatic sync before recording completion")
-        } finally {
-            releaseQuery.countDown()
-            unmockkStatic("com.ichi2.anki.CoroutineHelpersKt")
-            unmockkObject(backend)
+        verifySyncs(0)
+        assertMeteredDialogShown(true)
+        assertEquals(0L, Prefs.lastSyncTime, "Pending confirmation must stop automatic sync before recording completion")
+    }
+
+    private val syncPhase: SyncPhase
+        get() =
+            controller
+                .get()
+                .viewModel.syncPhase.value
+
+    private fun checkBox() =
+        composeTestRule.onNode(isToggleable() and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+
+    private fun clickContinue() {
+        composeTestRule.onNodeWithText(getResourceString(R.string.dialog_continue)).performClick()
+        composeTestRule.waitForIdle()
+        advanceRobolectricLooper()
+    }
+
+    private fun setFetchMedia(value: ShouldFetchMedia) =
+        editPreferences {
+            putString(getResourceString(R.string.sync_fetch_media_key), getResourceString(value.entryResId))
         }
+
+    private fun assertMeteredDialogShown(isShown: Boolean) {
+        composeTestRule.waitForIdle()
+        val message = composeTestRule.onNodeWithText(getResourceString(R.string.metered_sync_data_warning))
+        if (isShown) message.assertIsDisplayed() else message.assertDoesNotExist()
     }
 }
