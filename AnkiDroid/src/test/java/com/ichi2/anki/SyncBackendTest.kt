@@ -6,8 +6,11 @@ package com.ichi2.anki
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import anki.backend.backendError
 import anki.sync.SyncAuth
+import anki.sync.SyncCollectionResponse
+import anki.sync.SyncLoginRequest
 import anki.sync.SyncStatusResponse
 import anki.sync.syncAuth
+import anki.sync.syncCollectionResponse
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.common.time.MockTime
 import com.ichi2.anki.common.time.TimeManager
@@ -18,11 +21,17 @@ import io.mockk.slot
 import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import net.ankiweb.rsdroid.Backend
+import net.ankiweb.rsdroid.exceptions.BackendInterruptedException
 import net.ankiweb.rsdroid.exceptions.BackendNetworkException
 import org.junit.After
 import org.junit.Before
@@ -34,8 +43,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 @RunWith(AndroidJUnit4::class)
 class SyncBackendTest : RobolectricTest() {
@@ -60,6 +71,7 @@ class SyncBackendTest : RobolectricTest() {
 
     @After
     fun tearDownSyncBackendTest() {
+        unmockkObject(mockBackend)
         unmockkObject(CollectionManager)
         SyncBackend.resetForTests()
     }
@@ -289,4 +301,299 @@ class SyncBackendTest : RobolectricTest() {
             assertEquals(SyncStatusResult.SkippedSyncActive, result)
             verify(exactly = 0) { mockBackend.syncStatus(any()) }
         }
+
+    @Test
+    fun `login and syncCollection throw inside CollectionManager queue`() {
+        runBlocking {
+            withCol {
+                assertFailsWith<IllegalStateException> { runBlocking { login() } }
+                assertFailsWith<IllegalStateException> { runBlocking { SyncBackend.syncCollection(defaultAuth) } }
+                assertFailsWith<IllegalStateException> { runBlocking { SyncBackend.withActiveSyncLock { } } }
+            }
+        }
+        verify(exactly = 0) { mockBackend.syncLogin(any<SyncLoginRequest>()) }
+    }
+
+    @Test
+    fun `login passes credentials and does not abort on completion`() =
+        runBlocking {
+            val requests = mutableListOf<SyncLoginRequest>()
+            every { mockBackend.syncLogin(capture(requests)) } returns defaultAuth
+
+            assertEquals(defaultAuth, login(endpoint = null))
+            assertFalse(requests[0].hasEndpoint())
+
+            login(endpoint = "https://sync.example.com")
+            assertEquals("user", requests[1].username)
+            assertEquals("pass", requests[1].password)
+            assertEquals("https://sync.example.com", requests[1].endpoint)
+
+            verify(exactly = 0) { mockBackend.abortSync() }
+        }
+
+    @Test
+    fun `stalled login does not block withCol`() =
+        runBlocking {
+            col
+            val op = BlockedOp(defaultAuth)
+            every { mockBackend.syncLogin(any<SyncLoginRequest>()) } answers { op.run() }
+            val login = async(Dispatchers.IO) { login() }
+            try {
+                op.awaitEntered()
+                withTimeout(5.seconds) { async(Dispatchers.IO) { withCol { decks.count() } }.await() }
+            } finally {
+                op.release()
+            }
+            assertEquals(defaultAuth, login.await())
+        }
+
+    @Test
+    fun `stalled withCol does not block login`() =
+        runBlocking {
+            col
+            every { mockBackend.syncLogin(any<SyncLoginRequest>()) } returns defaultAuth
+            val op = BlockedOp(Unit)
+            val holder = async(Dispatchers.IO) { withCol { op.run() } }
+            try {
+                op.awaitEntered()
+                withTimeout(5.seconds) { login() }
+            } finally {
+                op.release()
+            }
+            holder.await()
+        }
+
+    @Test
+    fun `cancelling login aborts it while blocked`() =
+        runBlocking {
+            val op = BlockedOp(defaultAuth)
+            every { mockBackend.syncLogin(any<SyncLoginRequest>()) } answers { op.run() }
+            every { mockBackend.abortSync() } answers { op.abort() }
+
+            assertCancellationAborts(op) { login() }
+        }
+
+    @Test
+    fun `cancelling syncCollection aborts it while blocked`() =
+        runBlocking {
+            val op = BlockedOp(syncedResponse)
+            useCollectionBackend()
+            every { mockBackend.syncCollection(any(), any()) } answers { op.run() }
+            every { mockBackend.abortSync() } answers { op.abort() }
+
+            assertCancellationAborts(op) { SyncBackend.syncCollection(defaultAuth) }
+            assertFalse(SyncBackend.isSyncActive)
+        }
+
+    @Test
+    fun `abort is repeated if it arrives before the backend can handle it`() =
+        runBlocking {
+            val op = BlockedOp(defaultAuth)
+            val aborts = AtomicInteger(0)
+            every { mockBackend.syncLogin(any<SyncLoginRequest>()) } answers { op.run() }
+            // no abort handle is registered for the first call
+            every { mockBackend.abortSync() } answers { if (aborts.incrementAndGet() > 1) op.abort() }
+
+            assertCancellationAborts(op) { login() }
+        }
+
+    @Test
+    fun `failure after cancellation is reported as cancellation`() =
+        runBlocking {
+            val op = BlockedOp(defaultAuth) { BackendNetworkException(backendError { }) }
+            every { mockBackend.syncLogin(any<SyncLoginRequest>()) } answers { op.run() }
+            every { mockBackend.abortSync() } answers { op.abort() }
+
+            assertCancellationAborts(op) { login() }
+        }
+
+    @Test
+    fun `external abort is not reported as cancellation`() =
+        runBlocking {
+            useCollectionBackend()
+            every { mockBackend.syncLogin(any<SyncLoginRequest>()) } throws BackendInterruptedException(backendError { })
+            every { mockBackend.syncCollection(any(), any()) } throws BackendInterruptedException(backendError { })
+
+            assertFailsWith<BackendInterruptedException> { login() }
+            assertFailsWith<BackendInterruptedException> { SyncBackend.syncCollection(defaultAuth) }
+            verify(exactly = 0) { mockBackend.abortSync() }
+        }
+
+    @Test
+    fun `syncCollection returns response, tracks activity and does not abort`() =
+        runBlocking {
+            useCollectionBackend()
+            var activeDuringSync = false
+            every { mockBackend.syncCollection(any(), any()) } answers {
+                activeDuringSync = SyncBackend.isSyncActive
+                syncedResponse
+            }
+
+            assertEquals(syncedResponse, SyncBackend.syncCollection(defaultAuth))
+            assertTrue(activeDuringSync)
+            assertFalse(SyncBackend.isSyncActive)
+            verify(exactly = 1) { mockBackend.syncCollection(defaultAuth, false) }
+            verify(exactly = 0) { mockBackend.abortSync() }
+        }
+
+    @Test
+    fun `login and syncCollection do not overlap`() =
+        runBlocking {
+            useCollectionBackend()
+            val loginOp = BlockedOp(defaultAuth)
+            val syncOp = BlockedOp(syncedResponse)
+            every { mockBackend.syncLogin(any<SyncLoginRequest>()) } answers { loginOp.run() }
+            every { mockBackend.syncCollection(any(), any()) } answers { syncOp.run() }
+
+            val login = async(Dispatchers.IO) { login() }
+            try {
+                loginOp.awaitEntered()
+                val sync = async(Dispatchers.IO) { SyncBackend.syncCollection(defaultAuth) }
+                syncOp.assertNotEntered()
+                loginOp.release()
+                login.await()
+
+                syncOp.awaitEntered()
+                val secondLogin = async(Dispatchers.IO) { login() }
+                Thread.sleep(NOT_ENTERED_WAIT_MS)
+                verify(exactly = 1) { mockBackend.syncLogin(any<SyncLoginRequest>()) }
+                syncOp.release()
+                assertEquals(syncedResponse, sync.await())
+                assertEquals(defaultAuth, secondLogin.await())
+            } finally {
+                loginOp.release()
+                syncOp.release()
+            }
+        }
+
+    @Test
+    fun `cancelling while waiting for the lock neither calls nor aborts the backend`() =
+        runBlocking {
+            val op = BlockedOp(Unit)
+            val holder = launch(Dispatchers.IO) { SyncBackend.withActiveSyncLock { op.run() } }
+            try {
+                op.awaitEntered()
+                val login = launch(Dispatchers.IO) { login() }
+                Thread.sleep(NOT_ENTERED_WAIT_MS)
+                withTimeout(5.seconds) { login.cancelAndJoin() }
+            } finally {
+                op.release()
+            }
+            holder.join()
+            verify(exactly = 0) { mockBackend.syncLogin(any<SyncLoginRequest>()) }
+            verify(exactly = 0) { mockBackend.abortSync() }
+        }
+
+    @Test
+    fun `cancelling while waiting for the queue does not start syncCollection`() =
+        runBlocking {
+            useCollectionBackend()
+            every { mockBackend.syncCollection(any(), any()) } returns syncedResponse
+            val op = BlockedOp(Unit)
+            val holder = launch(Dispatchers.IO) { withCol { op.run() } }
+            try {
+                op.awaitEntered()
+                val sync = launch(Dispatchers.IO) { SyncBackend.syncCollection(defaultAuth) }
+                Thread.sleep(NOT_ENTERED_WAIT_MS)
+                sync.cancel()
+                op.release()
+                withTimeout(5.seconds) { sync.join() }
+            } finally {
+                op.release()
+            }
+            holder.join()
+            verify(exactly = 0) { mockBackend.syncCollection(any(), any()) }
+        }
+
+    @Test
+    fun `cancelling withActiveSyncLock releases the lock without aborting`() =
+        runBlocking {
+            every { mockBackend.syncLogin(any<SyncLoginRequest>()) } returns defaultAuth
+            val entered = CountDownLatch(1)
+            val foregroundSync =
+                launch(Dispatchers.IO) {
+                    SyncBackend.withActiveSyncLock {
+                        entered.countDown()
+                        awaitCancellation()
+                    }
+                }
+            assertTrue(entered.await(10, TimeUnit.SECONDS))
+            foregroundSync.cancelAndJoin()
+
+            withTimeout(5.seconds) { login() }
+            verify(exactly = 0) { mockBackend.abortSync() }
+        }
+
+    private suspend fun login(endpoint: String? = null) = SyncBackend.login("user", "pass", endpoint, dispatcher = Dispatchers.IO)
+
+    /** [withCol] uses the backend of the collection, so spy on it rather than using a mock */
+    private fun useCollectionBackend() {
+        mockBackend = col.backend
+        mockkObject(mockBackend)
+        every { CollectionManager.getBackend() } returns mockBackend
+    }
+
+    /** Asserts that cancelling [call] while [op] is blocked aborts it */
+    private suspend fun <T> assertCancellationAborts(
+        op: BlockedOp<T>,
+        call: suspend () -> Unit,
+    ) {
+        var failure: Throwable? = null
+        val scope = CoroutineScope(Dispatchers.IO)
+        val job =
+            scope.launch {
+                try {
+                    call()
+                } catch (e: Throwable) {
+                    failure = e
+                    throw e
+                }
+            }
+        op.awaitEntered()
+        job.cancel()
+        withTimeout(5.seconds) { job.join() }
+        scope.cancel()
+
+        assertTrue(op.wasAborted, "the backend call was not aborted")
+        assertIs<CancellationException>(failure)
+        verify(exactly = 0) { mockBackend.setWantsAbort() }
+    }
+
+    /** A backend call which blocks its thread until released or aborted */
+    private class BlockedOp<T>(
+        private val result: T,
+        private val abortedException: () -> Exception = { BackendInterruptedException(backendError { }) },
+    ) {
+        private val entered = CountDownLatch(1)
+        private val released = CountDownLatch(1)
+
+        @Volatile
+        var wasAborted = false
+            private set
+
+        fun run(): T {
+            entered.countDown()
+            check(released.await(10, TimeUnit.SECONDS)) { "never released" }
+            if (wasAborted) throw abortedException()
+            return result
+        }
+
+        fun release() = released.countDown()
+
+        fun abort() {
+            wasAborted = true
+            released.countDown()
+        }
+
+        fun awaitEntered() = assertTrue(entered.await(10, TimeUnit.SECONDS), "backend call never started")
+
+        fun assertNotEntered() = assertFalse(entered.await(NOT_ENTERED_WAIT_MS, TimeUnit.MILLISECONDS), "backend call started")
+    }
+
+    companion object {
+        private const val NOT_ENTERED_WAIT_MS = 200L
+
+        private val syncedResponse =
+            syncCollectionResponse { required = SyncCollectionResponse.ChangesRequired.NO_CHANGES }
+    }
 }

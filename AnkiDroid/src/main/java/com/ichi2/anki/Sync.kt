@@ -49,10 +49,15 @@ enum class ConflictResolution {
     FULL_UPLOAD,
 }
 
+/**
+ * Grab custom sync certificate from preferences (default is the empty string) and set it in CollectionManager
+ */
+fun applyCustomSyncCertificate() {
+    CollectionManager.updateCustomCertificate(Prefs.customSyncCertificate ?: "")
+}
+
 fun syncAuth(): SyncAuth? {
-    // Grab custom sync certificate from preferences (default is the empty string) and set it in CollectionManager
-    val currentSyncCertificate = Prefs.customSyncCertificate ?: ""
-    CollectionManager.updateCustomCertificate(currentSyncCertificate)
+    applyCustomSyncCertificate()
 
     val resolvedEndpoint = getEndpoint()
     return Prefs.hkey?.let {
@@ -229,9 +234,11 @@ private suspend fun handleNormalSync(
 
     val output =
         try {
-            withCol {
-                SyncBackend.trackActiveSync {
-                    syncCollection(auth2, syncMedia = false) // media is synced by SyncMediaWorker
+            SyncBackend.withActiveSyncLock {
+                withCol {
+                    SyncBackend.trackActiveSync {
+                        syncCollection(auth2, syncMedia = false) // media is synced by SyncMediaWorker
+                    }
                 }
             }
         } finally {
@@ -328,19 +335,21 @@ private suspend fun handleDownload(
         onCancel = ::cancelSync,
         manualCancelButton = R.string.dialog_cancel,
     ) {
-        withCol {
-            try {
-                createBackup(
-                    BackupManager.getBackupDirectoryFromCollection(colDb),
-                    force = true,
-                    waitForCompletion = true,
-                )
-                close(downgrade = false, forFullSync = true)
-                SyncBackend.trackActiveSync {
-                    fullUploadOrDownload(auth, upload = false, serverUsn = mediaUsn)
+        SyncBackend.withActiveSyncLock {
+            withCol {
+                try {
+                    createBackup(
+                        BackupManager.getBackupDirectoryFromCollection(colDb),
+                        force = true,
+                        waitForCompletion = true,
+                    )
+                    close(downgrade = false, forFullSync = true)
+                    SyncBackend.trackActiveSync {
+                        fullUploadOrDownload(auth, upload = false, serverUsn = mediaUsn)
+                    }
+                } finally {
+                    reopen(afterFullSync = true)
                 }
-            } finally {
-                reopen(afterFullSync = true)
             }
         }
         if (mediaUsn != null) {
@@ -364,14 +373,16 @@ private suspend fun handleUpload(
         onCancel = ::cancelSync,
         manualCancelButton = R.string.dialog_cancel,
     ) {
-        withCol {
-            close(downgrade = false, forFullSync = true)
-            try {
-                SyncBackend.trackActiveSync {
-                    fullUploadOrDownload(auth, upload = true, serverUsn = mediaUsn)
+        SyncBackend.withActiveSyncLock {
+            withCol {
+                close(downgrade = false, forFullSync = true)
+                try {
+                    SyncBackend.trackActiveSync {
+                        fullUploadOrDownload(auth, upload = true, serverUsn = mediaUsn)
+                    }
+                } finally {
+                    reopen(afterFullSync = true)
                 }
-            } finally {
-                reopen(afterFullSync = true)
             }
         }
         if (mediaUsn != null) {
