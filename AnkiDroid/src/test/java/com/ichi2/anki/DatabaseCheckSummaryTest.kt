@@ -48,12 +48,6 @@ class DatabaseCheckSummaryTest : RobolectricTest() {
         }
 
     @Test
-    fun `checking the database from a sync check error keeps its summary on screen`() =
-        assertSummaryShownAfterStartingCheck {
-            showSyncErrorDialog(SyncErrorDialog.Type.DIALOG_SYNC_BASIC_CHECK_ERROR, "")
-        }
-
-    @Test
     fun `checking the database from a collection too large to sync keeps its summary on screen`() =
         assertSummaryShownAfterStartingCheck {
             showSyncErrorDialog(SyncErrorDialog.Type.DIALOG_COLLECTION_TOO_LARGE, "")

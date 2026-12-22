@@ -39,10 +39,6 @@
     <string name="sync_log_uploading_message">همگام سازی کامل از دستگاه</string>
     <string name="sync_database_acknowledge">کل مجموعه همگام سازی شد</string>
     <string name="col_synced_media_in_background">مجموعه همگام‌سازی شد. رسانه‌ها در پس‌زمینه در حال همگام‌سازی هستند.</string>
-    <string name="sync_corrupt_database">پایگاه داده شما آسیب دیده است. لطفا قبل از همگام سازی مجدد آن را تعمیر نمایید.\n\nبرای اطلاعاتی درباره تعمیر پایگاه داده تان %s را ببینید.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">دستگاه</string>
-    <string name="sync_sanity_remote">از راه دور</string>
     <string name="one_way_sync_title" maxLength="41">همگام‌سازی یک‌طرفه</string>
     <string name="one_way_sync_confirmation">درخواست همگام‌سازی یک‌طرفه شده است</string>
     <string name="full_sync_confirmation">تغییر درخواستی شما در هنگام همگام سازی بعدی مجموعه منجر به ارسال کامل پایگاه داده به سرور خواهد شد. اگر شما کارتهایی برای مرور دارید یا تغییرات دیگری که در دستگاه های دیگر دارید که با مجموعه اینجا همگام سازی نشده اند ،همه آنها با همگام سازی بعدی از دست خواهند رفت. ادامه می دهید؟</string>

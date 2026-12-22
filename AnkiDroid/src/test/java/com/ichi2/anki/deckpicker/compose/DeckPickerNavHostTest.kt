@@ -112,6 +112,7 @@ class DeckPickerNavHostTest : RobolectricTest() {
         topLevelRoutes: Set<NavKey> = setOf(DeckPickerScreen),
         viewModel: DeckPickerViewModel = DeckPickerViewModel(),
         cardBrowserViewModel: CardBrowserViewModel = createMockBrowserViewModel(),
+        onCardBrowserRequested: () -> Unit = {},
         onLaunchIntent: (Intent) -> Unit = {},
         restorationTester: StateRestorationTester? = null,
     ): NavHostHarness {
@@ -132,8 +133,14 @@ class DeckPickerNavHostTest : RobolectricTest() {
                 DeckPickerNavHost(
                     navigator = navigator,
                     viewModel = viewModel,
-                    cardBrowserViewModel = cardBrowserViewModel,
-                    actionHandler = actionHandler,
+                    cardBrowserViewModel = {
+                        onCardBrowserRequested()
+                        cardBrowserViewModel
+                    },
+                    actionHandler = {
+                        onCardBrowserRequested()
+                        actionHandler
+                    },
                     fragmented = fragmented(),
                     onLaunchIntent = onLaunchIntent,
                     onAddNote = {},
@@ -389,6 +396,25 @@ class DeckPickerNavHostTest : RobolectricTest() {
         assertEquals(1, launchedIntents.size)
         railItem(settingsLabel).assertIsNotSelected()
         railItem(decksLabel).assertIsSelected()
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp")
+    fun tabletBrowserDependenciesAreOnlyRequestedOnceTheBrowserIsOpened() {
+        var requests = 0
+        val harness =
+            setNavHostContent(
+                fragmented = { true },
+                topLevelRoutes = setOf(DeckPickerScreen, CardBrowserScreen),
+                cardBrowserViewModel = createTabletBrowserViewModel(),
+                onCardBrowserRequested = { requests++ },
+            )
+        composeTestRule.waitForIdle()
+        assertEquals(0, requests)
+
+        composeTestRule.runOnIdle { harness.navigator.navigate(CardBrowserScreen) }
+        composeTestRule.waitForIdle()
+        assertTrue(requests > 0)
     }
 
     @Test

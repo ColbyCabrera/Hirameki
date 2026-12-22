@@ -38,10 +38,6 @@
     <string name="sync_title">Sinxronizasiya</string>
     <string name="sync_log_uploading_message">Yerli tam sinxronizasiya</string>
     <string name="sync_database_acknowledge">Kolleksiya sinxronizasiya olunmuşdur</string>
-    <string name="sync_corrupt_database">Verilənlər bazası xarabdır.Yenidən sinxronlaşdırmağı sınamadan əvvəl düzəldin.Verilənlər bazasını təmiri haqqında məlumat üçün gözləyin: %s.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Yerli</string>
-    <string name="sync_sanity_remote">Uzaqdan</string>
     <string name="one_way_sync_title" maxLength="41">Bir tərəfli Sinxronizasiya</string>
     <string name="full_sync_confirmation">İstənilən dəyişiklik sonradan kolleksiyanı sinxronlaşdırdığınız zaman bazanın tam yüklənməsini tələb edəcək.Hal hazirda buradakı sinxronizasiya edilməmiş başqa bir cihazda gözdən keçirmə və ya digər dəyişiklikləriniz varsa, onlar itirilmiş olacaq.Davam?</string>
     <!-- Deck Picker Sync Icon -->

@@ -35,9 +35,6 @@
     <!-- AndroidManifest.xml -->
     <string name="sync_title">Sinkronizimi</string>
     <string name="sync_database_acknowledge">Koleksioni u sinkronizua</string>
-    <string name="sync_corrupt_database">Databaza jote është korruptuar. Ju lutem riparojeni atë para se të sinkronizoni përsëri. \n\nShiko %s për info rreth riparimit të databazës.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Lokale</string>
     <string name="one_way_sync_title" maxLength="41">Sinkronizim One-Way</string>
     <string name="one_way_sync_confirmation">U këkrua sinkronizim \'One Way\'</string>
     <!-- Deck Picker Sync Icon -->

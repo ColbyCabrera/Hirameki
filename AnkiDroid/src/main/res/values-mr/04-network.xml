@@ -38,10 +38,6 @@
     <string name="sync_log_uploading_message">स्थानिक कडून पूर्ण संकालन</string>
     <string name="sync_database_acknowledge">संकलन समक्रमित केले</string>
     <string name="col_synced_media_in_background">संकलन समक्रमित केले. मीडिया बॅकग्राउंडमध्ये सिंक केला जात आहे.</string>
-    <string name="sync_corrupt_database">आपला डेटाबेस दूषित झाला आहे. कृपया पुन्हा संकालनाचा प्रयत्न करण्यापूर्वी ते निश्चित करा. Your \n\n आपल्या डेटाबेसच्या दुरुस्तीबद्दल माहितीसाठी%s पहा.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">स्थानिक</string>
-    <string name="sync_sanity_remote">रिमोट</string>
     <string name="one_way_sync_title" maxLength="41">वन-वे सिंक</string>
     <string name="one_way_sync_confirmation">वन वे सिंक विनंती केली</string>
     <string name="full_sync_confirmation">आपण पुढील वेळी आपला संग्रह संकालित करता तेव्हा विनंती केलेल्या बदलास डेटाबेसचे संपूर्ण अपलोड आवश्यक असेल. आपल्याकडे पुनरावलोकने किंवा अन्य बदल येथे असल्यास ज्याचे अद्याप येथे संकालन केले नाही अशा दुसर्‍या डिव्हाइसची वाट पाहत असाल तर ते गमावतील. सुरू?</string>

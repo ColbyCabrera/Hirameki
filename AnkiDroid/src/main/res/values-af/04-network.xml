@@ -23,7 +23,6 @@
     <string name="password">Wagwoord</string>
     <string name="reset_password">Herstel wagwoord</string>
     <!-- AndroidManifest.xml -->
-    <!-- Please run ‘Check database’ before syncing -->
     <!-- Deck Picker Sync Icon -->
     <string name="deckpreferences_title">Opsies vir XXX</string>
 </resources>

@@ -12,18 +12,23 @@ import anki.card_rendering.emptyCardsReport
 import app.cash.turbine.test
 import com.ichi2.anki.CollectionManager
 import com.ichi2.anki.CollectionManager.withCol
+import com.ichi2.anki.CollectionManager.withOpenColOrNull
 import com.ichi2.anki.InitialActivity
 import com.ichi2.anki.PermissionSet
 import com.ichi2.anki.R
 import com.ichi2.anki.RobolectricTest
+import com.ichi2.anki.libanki.Collection
 import com.ichi2.anki.libanki.Consts
 import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.libanki.Note
 import com.ichi2.anki.libanki.emptyCids
 import com.ichi2.anki.libanki.undoLabel
 import com.ichi2.testutils.ensureOpsExecuted
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -39,7 +44,9 @@ import timber.log.Timber
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Test of [DeckPickerViewModel] */
@@ -1105,6 +1112,83 @@ class DeckPickerViewModelTest : RobolectricTest() {
 
         assertThat("saved", col.decks.getLegacy(parentId)!!.collapsed, equalTo(!collapsedBefore))
         assertThat("shown", viewModel.dueTree?.find(parentId)?.collapsed, equalTo(!collapsedBefore))
+    }
+
+    @Test
+    fun `reloadDeckCounts - publishes the deck list first, then the rest, in two collection calls`() =
+        runTest {
+            addBasicNote()
+            val deckId = addDeck("Selected", setAsSelected = true)
+            val viewModel = DeckPickerViewModel()
+            var deckListShownBeforeSecondCall = false
+
+            val calls =
+                countingOpenCollectionCalls(
+                    beforeCall = { call ->
+                        if (call == 2) {
+                            deckListShownBeforeSecondCall =
+                                viewModel.dueTree != null &&
+                                !viewModel.flowOfCollectionHasNoCards.value
+                            assertNull(viewModel.focusedDeck, "focused deck is only read by the second call")
+                        }
+                    },
+                ) {
+                    viewModel.flowOfDecksReloaded.test {
+                        viewModel.reloadDeckCounts().join()
+                        awaitItem()
+                    }
+                }
+
+            assertEquals(2, calls)
+            assertTrue(deckListShownBeforeSecondCall)
+            assertEquals(deckId, viewModel.focusedDeck)
+            assertEquals(col.sched.studiedToday().replace("\n", " "), viewModel.flowOfStudiedTodayStats.value)
+            assertTrue(viewModel.flowOfTimeUntilNextDay.value > 0)
+        }
+
+    @Test
+    fun `reloadDeckCounts - stops if the collection closes between the two calls`() =
+        runTest {
+            addBasicNote()
+            val viewModel = DeckPickerViewModel()
+
+            val calls =
+                countingOpenCollectionCalls(isClosed = { call -> call == 2 }) {
+                    viewModel.flowOfDecksReloaded.test {
+                        viewModel.reloadDeckCounts().join()
+                        expectNoEvents()
+                    }
+                }
+
+            assertEquals(2, calls)
+            assertNotNull(viewModel.dueTree)
+            assertNull(viewModel.focusedDeck)
+            assertEquals("", viewModel.flowOfStudiedTodayStats.value)
+        }
+
+    /**
+     * @param beforeCall receives the number of the call, starting at 1
+     * @param isClosed whether the collection is reported as closed for a call
+     * @return the number of [withOpenColOrNull] calls made by [block]
+     */
+    private suspend fun countingOpenCollectionCalls(
+        beforeCall: (Int) -> Unit = {},
+        isClosed: (Int) -> Boolean = { false },
+        block: suspend () -> Unit,
+    ): Int {
+        var calls = 0
+        mockkObject(CollectionManager)
+        try {
+            coEvery { withOpenColOrNull(any<Collection.() -> Any?>()) } coAnswers {
+                calls++
+                beforeCall(calls)
+                if (isClosed(calls)) null else callOriginal()
+            }
+            block()
+        } finally {
+            unmockkObject(CollectionManager)
+        }
+        return calls
     }
 
     /** Waits until the thread is queued for the collection, which hands out turns in arrival order */

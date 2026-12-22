@@ -9,11 +9,13 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.menu.MenuBuilder
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.core.content.edit
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import anki.backend.backendError
 import com.ichi2.anki.analytics.UsageAnalytics
+import com.ichi2.anki.browser.CardBrowserViewModel
 import com.ichi2.anki.common.utils.annotation.KotlinCleanup
 import com.ichi2.anki.dialogs.BackupPromptDialog
 import com.ichi2.anki.dialogs.DatabaseErrorDialog.DatabaseErrorDialogType
@@ -30,6 +32,7 @@ import com.ichi2.testutils.revokeWritePermissions
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceUntilIdle
 import net.ankiweb.rsdroid.BackendException.BackendDbException.BackendDbLockedException
 import org.junit.Assert.assertEquals
@@ -41,6 +44,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.Shadows
+import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLooper
 import kotlin.reflect.jvm.jvmName
@@ -425,6 +429,38 @@ class DeckPickerTest : RobolectricTest() {
             throwOnShowError = true
         }
     }
+
+    /** Creating the browser's ViewModel runs a card search, which a phone's deck list never needs. */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun `phone startup does not create the card browser ViewModel`() {
+        // nothing is composed until the collection is open
+        runBlocking { CollectionManager.ensureOpen() }
+        mockkObject(CardBrowserViewModel.Companion)
+        try {
+            ActivityScenario.launch(DeckPicker::class.java).use { scenario ->
+                composeTestRule.waitForIdle()
+                // the deck list was composed: startup reached DeckPickerNavHost
+                composeTestRule
+                    .onNodeWithContentDescription(targetContext.getString(R.string.navigation_drawer_open))
+                    .assertExists()
+                verifyCardBrowserViewModelsCreated(0)
+
+                // the activity result callbacks create it on demand, once
+                scenario.onActivity { activity ->
+                    assertFalse(activity.fragmented)
+                    assertNotNull(activity.cardBrowserViewModel)
+                    assertNotNull(activity.cardBrowserViewModel)
+                }
+                verifyCardBrowserViewModelsCreated(1)
+            }
+        } finally {
+            unmockkObject(CardBrowserViewModel.Companion)
+        }
+    }
+
+    private fun verifyCardBrowserViewModelsCreated(count: Int) =
+        verify(exactly = count) { CardBrowserViewModel.factory(any(), any(), any(), any(), any()) }
 
     private fun deckPicker(function: suspend DeckPicker.() -> Unit) =
         runTest {

@@ -39,10 +39,6 @@
     <string name="sync_log_uploading_message">Täielik sünkroonimine kohalikust kaustast</string>
     <string name="sync_database_acknowledge">Kogu on sünkroonitud</string>
     <string name="col_synced_media_in_background">Kogu on sünkroonitud. Meediat sünkroonitakse taustal.</string>
-    <string name="sync_corrupt_database">Sinu andmebaas on vigane. Palun paranda see enne, kui proovid uuesti sünkroonimist.\n\nVaata infot andmebaasi parandamise kohta siit %s.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Kohalik</string>
-    <string name="sync_sanity_remote">Eemal asuv</string>
     <string name="one_way_sync_title" maxLength="41">Ühesuunaline sünkroonimine</string>
     <string name="one_way_sync_confirmation">Küsiti ühesuunalist sünkroonimist</string>
     <string name="full_sync_confirmation">Nõutud muudatus nõuab sinu andmebaase täielikku üleslaadimist sinu kogu järgmise sünkroonimise ajal. Kui sul on kontrollimisi või muid muudatusi, mis ootavad teisest seadmest sünkroonimist, siis need muudatused lähevad kasuma. Kas jätkan?</string>

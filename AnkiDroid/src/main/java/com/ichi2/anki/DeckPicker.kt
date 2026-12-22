@@ -203,6 +203,10 @@ open class DeckPicker :
         get() = resources.configuration.screenLayout and Configuration.SCREENLAYOUT_SIZE_MASK == Configuration.SCREENLAYOUT_SIZE_XLARGE
         private set(_) = throw UnsupportedOperationException()
 
+    /**
+     * Backs the tablet card browser. Creating it starts a card search, so don't access it until
+     * the browser is opened.
+     */
     val cardBrowserViewModel: CardBrowserViewModel by viewModels {
         CardBrowserViewModel.factory(
             lastDeckIdRepository = AnkiDroidApp.instance.sharedPrefsLastDeckIdRepository,
@@ -494,8 +498,8 @@ open class DeckPicker :
                 DeckPickerNavHost(
                     navigator = navigator,
                     viewModel = viewModel,
-                    cardBrowserViewModel = cardBrowserViewModel,
-                    actionHandler = actionHandler,
+                    cardBrowserViewModel = { cardBrowserViewModel },
+                    actionHandler = { actionHandler },
                     fragmented = fragmented,
                     onLaunchIntent = { startActivity(it) },
                     onAddNote = { addNote() },
@@ -1671,10 +1675,6 @@ open class DeckPicker :
     private fun performIntegrityCheck() {
         Timber.i("performIntegrityCheck()")
         handleDatabaseCheck()
-    }
-
-    override fun mediaCheck() {
-        showMediaCheckDialog()
     }
 
     open fun handleDbError() {
