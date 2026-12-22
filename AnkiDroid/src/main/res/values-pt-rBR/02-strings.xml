@@ -106,7 +106,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Copiar como Markdown</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d de %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Renomear</string>
-    <string name="checks_action" maxLength="28">Verificar</string>
     <string name="unknown_type_field_warning">Digite a resposta: campo desconhecido %s</string>
     <string name="info_rate">Avalie o Hirameki</string>
     <string name="import_title">Importando</string>
@@ -311,7 +310,6 @@
     <string name="confirm_map_cards_to_nothing">Quaisquer cards não-mapeados serão removidos. Se não houverem cards para uma nota, ela será perdida. Tem certeza de que deseja continuar?</string>
     <string name="custom_study" maxLength="28">Estudo personalizado</string>
     <string name="deck_picker_group" comment="Label for the group of shortcuts related to the deck picker">Selecionador de baralho</string>
-    <string name="empty_cards" maxLength="28">Cards vazios</string>
     <string name="format_deck_description_as_markdown">Formatar como Markdown</string>
     <string name="import_deck">Importar Baralho</string>
     <string name="import_error_copy_to_cache">Falha ao armazenar em cache o arquivo (possivelmente sem espaço de armazenamento)</string>

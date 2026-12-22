@@ -173,7 +173,6 @@
     <string name="confirm_map_cards_to_nothing">Alle kort som ikke er tilordnet noe vil slettes. Hvis et notat ikke har kort igjen, vil det gå tapt. Er du sikker du vil fortsette?</string>
     <string name="custom_study" maxLength="28">Tilpasset studie</string>
     <string name="edit_occlusions">Rediger okklusjon</string>
-    <string name="empty_cards" maxLength="28">Tomme kort</string>
     <string name="format_insert_bold">Formater som fet</string>
     <string name="format_insert_italic">Formater som kursiv</string>
     <string name="import_deck">Før inn kortleiken</string>

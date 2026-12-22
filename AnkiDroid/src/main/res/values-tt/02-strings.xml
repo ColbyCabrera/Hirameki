@@ -71,7 +71,6 @@
     <string name="card_editor_preview_card" comment="Button offering to preview some card(s)" maxLength="28">Карап алу</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%2$d эчендән %1$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Исемен үзгәртү</string>
-    <string name="checks_action" maxLength="28">Тикшерү</string>
     <string name="unknown_type_field_warning">Беленмәгән юл төре: %s</string>
     <string name="info_rate">Hiramekiны бәяләгез</string>
     <string name="import_title">Импортлау</string>
@@ -160,7 +159,6 @@
     <string name="check_media" maxLength="28">Медиафайлларны тикшерү</string>
     <string name="confirm_map_cards_to_nothing">Бернәрсәгә дә бәйләнмәгән кәртләр сөртелер. Кәртсез калган язулар югалыр. Дәвам итәргә телисезме?</string>
     <string name="custom_study" maxLength="28">Тагын өйрәнү</string>
-    <string name="empty_cards" maxLength="28">Буш кәртләр</string>
     <string name="insert_mathjax">MathJax тигезләмәсен өстәү</string>
     <string name="reviewer_tts_cloze_spoken_replacement">Буш</string>
     <string name="select_deck" comment="Description of the shortcut that opens the deck selection dialog">Колоданы сайлау</string>

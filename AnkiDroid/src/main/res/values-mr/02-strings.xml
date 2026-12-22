@@ -87,7 +87,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">मार्कडाउन म्हणून कॉपी करा</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%2$d पैकी %1$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Punarnāmita karā</string>
-    <string name="checks_action" maxLength="28">तपासा</string>
     <string name="unknown_type_field_warning">Uttara dyā: Ajñāta phīlḍa %s</string>
     <string name="info_rate">Hirameki rēṭa karā</string>
     <string name="import_title">Āyāta karīta āhē</string>

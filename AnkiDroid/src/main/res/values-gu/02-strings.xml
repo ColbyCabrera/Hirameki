@@ -85,7 +85,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">માર્કડાઉન તરીકે કૉપિ કરો</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d માંથી %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">નામ બદલો</string>
-    <string name="checks_action" maxLength="28">તપાસ</string>
     <string name="unknown_type_field_warning">જવાબ લખો: અજ્ઞાત ફીલ્ડ %s</string>
     <string name="info_rate">Hirameki ને રેટ કરો</string>
     <string name="import_title">આયાત કરી રહ્યું છે</string>
@@ -261,7 +260,6 @@
     <string name="custom_study" maxLength="28">કસ્ટમ અભ્યાસ</string>
     <string name="edit_occlusions">અવરોધો સંપાદિત કરો</string>
     <string name="edit_toolbar_item">ટૂલબાર આઇટમ સંપાદિત કરો</string>
-    <string name="empty_cards" maxLength="28">ખાલી કાર્ડ્સ</string>
     <string name="format_font_size">ફોન્ટનું કદ બદલો</string>
     <string name="format_insert_bold">બોલ્ડ તરીકે ફોર્મેટ કરો</string>
     <string name="format_insert_italic">ઇટાલિક તરીકે ફોર્મેટ કરો</string>

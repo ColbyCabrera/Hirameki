@@ -103,7 +103,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">複製為 Markdown</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d / %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">重新命名</string>
-    <string name="checks_action" maxLength="28">檢查</string>
     <string name="unknown_type_field_warning">輸入答案：未知的欄位 %s</string>
     <string name="info_rate">評價 Hirameki</string>
     <string name="import_title">正在匯入&#8230;&#8230;</string>
@@ -288,7 +287,6 @@
     <string name="custom_study" maxLength="28">自訂學習</string>
     <string name="edit_occlusions">編輯遮蔽</string>
     <string name="edit_toolbar_item">編輯工具列項目</string>
-    <string name="empty_cards" maxLength="28">空白卡片</string>
     <string name="format_font_size">變更字型大小</string>
     <string name="format_insert_bold">格式化為粗體</string>
     <string name="format_insert_italic">格式化為斜體</string>

@@ -107,7 +107,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">以 Markdown 格式复制</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%2$d 中的 %1$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">重命名</string>
-    <string name="checks_action" maxLength="28">检查</string>
     <string name="unknown_type_field_warning">输入答案：未知字段 %s</string>
     <string name="info_rate">给 Hirameki 评分</string>
     <string name="import_title">正在导入&#8230;</string>
@@ -316,7 +315,6 @@
     <string name="check_media" maxLength="28">检查媒体</string>
     <string name="confirm_map_cards_to_nothing">任何无法映射的卡片都会被删除。如果该笔记没有生成其他卡片，该笔记将会丢失。你确定要继续吗？</string>
     <string name="custom_study" maxLength="28">自定义学习</string>
-    <string name="empty_cards" maxLength="28">空白卡片</string>
     <string name="import_error_copy_to_cache">缓存文件失败（可能超出存储空间）</string>
     <string name="menu__deck_options" maxLength="28">牌组选项</string>
     <string name="menu_scroll_toolbar" comment="Checkbox stating whether note editor toolbar is scrollable or stacked. Checked: Scroll" maxLength="28">滚动工具栏</string>

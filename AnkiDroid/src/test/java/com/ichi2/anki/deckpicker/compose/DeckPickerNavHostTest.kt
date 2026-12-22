@@ -147,7 +147,6 @@ class DeckPickerNavHostTest : RobolectricTest() {
                     onAddSharedDeck = {},
                     onAddFilteredDeck = {},
                     onShowDialogFragment = {},
-                    onInvalidateOptionsMenu = {},
                     onLoginToAnkiWeb = {},
                     onLocalNetworkPermissionRequest = {},
                     onImport = {},

@@ -215,7 +215,6 @@
     <string name="confirm_map_cards_to_nothing">Mana-mana kad yang dipetakan ke \"tiada\" akan dipadam. Jika suatu nota tiada baki kad, ia akan dipadam. Adakah anda mahu teruskan?</string>
     <string name="custom_study" maxLength="28">Ulang kaji tersuai</string>
     <string name="edit_toolbar_item">Sunting Item Bar Alat</string>
-    <string name="empty_cards" maxLength="28">Kad kosong</string>
     <string name="format_font_size">Tukar Saiz Tulisan</string>
     <string name="format_insert_bold">Format sebagai Tebal</string>
     <string name="format_insert_italic">Format sebagai Italik</string>

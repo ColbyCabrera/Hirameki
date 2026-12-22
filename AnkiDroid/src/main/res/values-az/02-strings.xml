@@ -69,7 +69,6 @@
     <string name="fact_adder_intent_title" comment="Label of the \'Add Note\' window. This title can\'t be seen in AnkiDroid directly.">Hirameki kartı</string>
     <string name="note_editor_copy_note" maxLength="28">Qeydi kopyala</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Yenidən adlandır</string>
-    <string name="checks_action" maxLength="28">Yoxla</string>
     <string name="info_rate">Hirameki\'ə xal ver</string>
     <string name="import_title">İxrac edilir</string>
     <string name="import_preparing_file">Fayl ixrac üçün hazırlanır&#8230;</string>

@@ -381,8 +381,6 @@ class DeckPickerViewModel :
 
     val flowOfPromptUserToUpdateScheduler = MutableSharedFlow<Unit>()
 
-    val flowOfUndoUpdated = MutableSharedFlow<Unit>()
-
     val flowOfCollectionHasNoCards = MutableStateFlow(true)
 
     val flowOfDeckListInInitialState =
@@ -668,18 +666,6 @@ class DeckPickerViewModel :
         }
 
     /**
-     * Deletes the currently selected deck
-     *
-     * This is a slow operation and should be inside `withProgress`
-     */
-    @CheckResult
-    fun deleteSelectedDeck() =
-        viewModelScope.launch {
-            val targetDeckId = withCol { decks.selected() }
-            deleteDeck(targetDeckId).join()
-        }
-
-    /**
      * Removes cards in [report] from the collection.
      *
      * @param report a report about the empty cards found
@@ -875,8 +861,6 @@ class DeckPickerViewModel :
                 // TODO: This is in the wrong place
                 // current deck may have changed
                 focusedDeck = dayState.currentDeckId
-
-                flowOfUndoUpdated.emit(Unit)
 
                 flowOfDecksReloaded.emit(Unit)
             }

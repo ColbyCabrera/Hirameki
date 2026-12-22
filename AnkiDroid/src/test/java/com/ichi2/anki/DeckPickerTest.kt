@@ -6,8 +6,6 @@ package com.ichi2.anki
 import android.content.DialogInterface
 import android.content.Intent
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.view.menu.MenuBuilder
-import androidx.appcompat.widget.AppCompatImageButton
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.core.content.edit
@@ -33,12 +31,10 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.advanceUntilIdle
 import net.ankiweb.rsdroid.BackendException.BackendDbException.BackendDbLockedException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,7 +46,6 @@ import org.robolectric.shadows.ShadowLooper
 import kotlin.reflect.jvm.jvmName
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @KotlinCleanup("SPMockBuilder")
@@ -178,72 +173,6 @@ class DeckPickerTest : RobolectricTest() {
         }
     }
 
-    // TODO: enableNullCollection() causes CollectionLockedException when DeckPicker startup
-    //  coroutines try to open the collection. The exception propagates before the options
-    //  menu can be inspected. Fix: use a mechanism that delays the lock until after startup.
-    @Ignore("CollectionLockedException thrown during startup when null collection is enabled")
-    @Test
-    fun doNotShowOptionsMenuWhenCollectionInaccessible() =
-        runTest {
-            try {
-                enableNullCollection()
-                ActivityScenario.launch(DeckPicker::class.java).use { scenario ->
-                    composeTestRule.waitForIdle()
-                    advanceUntilIdle()
-                    ShadowLooper.idleMainLooper()
-                    var optionsMenuState: DeckPicker.OptionsMenuState? = null
-                    scenario.onActivity { optionsMenuState = it.optionsMenuState }
-                    assertNull(optionsMenuState)
-                }
-            } finally {
-                disableNullCollection()
-            }
-        }
-
-    @Test
-    fun showOptionsMenuWhenCollectionAccessible() =
-        runTest {
-            try {
-                grantWritePermissions()
-                ActivityScenario.launch(DeckPicker::class.java).use { scenario ->
-                    composeTestRule.waitForIdle()
-                    advanceUntilIdle()
-                    ShadowLooper.idleMainLooper()
-                    var deckPicker: DeckPicker? = null
-                    scenario.onActivity { deckPicker = it }
-                    assertNotNull(deckPicker)
-                    deckPicker.updateMenuState()
-
-                    scenario.onActivity { activity ->
-                        val menu = MenuBuilder(activity)
-                        activity.menuInflater.inflate(R.menu.deck_picker, menu)
-                        menu.findItem(R.id.action_sync).actionView
-                        activity.updateMenuFromState(menu)
-
-                        val expectedSyncLabel =
-                            when (activity.optionsMenuState?.syncIcon) {
-                                SyncIconState.OneWay -> targetContext.getString(R.string.sync_menu_title_one_way_sync)
-                                SyncIconState.NotLoggedIn -> targetContext.getString(R.string.sync_menu_title_no_account)
-                                SyncIconState.PendingChanges,
-                                SyncIconState.Normal,
-                                null,
-                                -> targetContext.getString(R.string.button_sync)
-                            }
-
-                        val syncButton =
-                            menu.findItem(R.id.action_sync).actionView?.findViewById<AppCompatImageButton>(
-                                R.id.button,
-                            )
-
-                        assertNotNull(syncButton)
-                        assertEquals(expectedSyncLabel, syncButton.contentDescription)
-                    }
-                }
-            } finally {
-                revokeWritePermissions()
-            }
-        }
-
     @Test
     fun onResumeLoadCollectionFailureWithInaccessibleCollection() {
         try {
@@ -310,10 +239,9 @@ class DeckPickerTest : RobolectricTest() {
     @Test
     fun `More menu 'Empty Cards' starts EmptyCardsDialogFragment`() =
         deckPicker {
-            val menu = MenuBuilder(this)
-            menuInflater.inflate(R.menu.deck_picker, menu)
-
-            assertTrue(onOptionsItemSelected(menu.findItem(R.id.action_empty_cards)))
+            viewModel.showEmptyCardsDialog().join()
+            composeTestRule.waitForIdle()
+            advanceRobolectricLooper()
             supportFragmentManager.executePendingTransactions()
 
             val dialogFragment =

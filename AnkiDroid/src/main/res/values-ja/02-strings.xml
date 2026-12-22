@@ -107,7 +107,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Markdown形式でコピー</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d / %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">名前を変更</string>
-    <string name="checks_action" maxLength="28">検査</string>
     <string name="unknown_type_field_warning">タイピングして答えを入力: 不明なフィールド %s</string>
     <string name="info_rate">Hiramekiを評価</string>
     <string name="import_title">インポート</string>
@@ -314,7 +313,6 @@
     <string name="check_media" maxLength="28">メディアをチェック</string>
     <string name="confirm_map_cards_to_nothing">カードタイプ数がより少ないノートタイプに変更する場合、変更先がないカードタイプのカードは削除されます（たとえば、「基本（裏表反転カード付き）」から「基本」に変更する場合、裏表反転カードは削除されます）。続行してもよろしいですか？</string>
     <string name="custom_study" maxLength="28">カスタム学習</string>
-    <string name="empty_cards" maxLength="28">白紙カードをチェック</string>
     <string name="import_error_copy_to_cache">一時ファイルの作成に失敗しました（ストレージの空き容量が不足している可能性があります）</string>
     <string name="menu__deck_options" maxLength="28">デッキオプション</string>
     <string name="menu_scroll_toolbar" comment="Checkbox stating whether note editor toolbar is scrollable or stacked. Checked: Scroll" maxLength="28">ツールバーをスクロール表示</string>
