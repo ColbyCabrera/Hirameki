@@ -12,18 +12,23 @@ import anki.card_rendering.emptyCardsReport
 import app.cash.turbine.test
 import com.ichi2.anki.CollectionManager
 import com.ichi2.anki.CollectionManager.withCol
+import com.ichi2.anki.CollectionManager.withOpenColOrNull
 import com.ichi2.anki.InitialActivity
 import com.ichi2.anki.PermissionSet
 import com.ichi2.anki.R
 import com.ichi2.anki.RobolectricTest
+import com.ichi2.anki.libanki.Collection
 import com.ichi2.anki.libanki.Consts
 import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.libanki.Note
 import com.ichi2.anki.libanki.emptyCids
 import com.ichi2.anki.libanki.undoLabel
 import com.ichi2.testutils.ensureOpsExecuted
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -39,7 +44,10 @@ import timber.log.Timber
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Test of [DeckPickerViewModel] */
@@ -400,6 +408,62 @@ class DeckPickerViewModelTest : RobolectricTest() {
 
     // endregion
 
+    // region DeckListState Tests
+
+    @Test
+    fun `deckListState - loading, new collection, loaded`() =
+        runTest {
+            ensureCollectionLoadIsSynchronous()
+            val viewModel = DeckPickerViewModel()
+            viewModel.deckListState.test {
+                assertEquals(DeckListState.Loading, awaitItem())
+
+                viewModel.updateDeckList().join()
+                assertEquals(DeckListState.NewCollection, awaitItem())
+
+                addDeck("Parent::Child")
+                viewModel.updateDeckList().join()
+                val loaded = assertIs<DeckListState.Loaded>(expectMostRecentItem())
+                assertEquals(listOf("Parent"), loaded.decks.map { it.fullDeckName })
+                assertTrue(loaded.hasSubDecks)
+            }
+        }
+
+    @Test
+    fun `deckListState - search without matches is loaded`() =
+        runTest {
+            val viewModel = DeckPickerViewModel()
+            addDeck("Deck")
+            viewModel.updateDeckList().join()
+
+            viewModel.deckListState.test {
+                assertIs<DeckListState.Loaded>(awaitItem())
+
+                viewModel.updateDeckFilter("no match")
+                assertEquals(DeckListState.Loaded(decks = emptyList(), hasSubDecks = false), awaitItem())
+
+                viewModel.updateDeckFilter("")
+                assertTrue(assertIs<DeckListState.Loaded>(awaitItem()).decks.isNotEmpty())
+            }
+        }
+
+    @Test
+    fun `deckListState - default deck with cards is not a new collection`() =
+        runTest {
+            val viewModel = DeckPickerViewModel()
+            addBasicNote()
+
+            viewModel.deckListState.test {
+                assertEquals(DeckListState.Loading, awaitItem())
+
+                viewModel.updateDeckList().join()
+
+                assertIs<DeckListState.Loaded>(awaitItem())
+            }
+        }
+
+    // endregion
+
     // region StudyOptionsData Tests
 
     @Test
@@ -737,9 +801,6 @@ class DeckPickerViewModelTest : RobolectricTest() {
     fun `migrated effects - emit correctly`() =
         runTest {
             viewModel.effects.test {
-                viewModel.sync()
-                assertThat("is Sync", awaitItem(), instanceOf(DeckPickerEffect.Sync::class.java))
-
                 viewModel.openReviewer()
                 assertThat(
                     "is NavigateToReviewer",
@@ -814,9 +875,9 @@ class DeckPickerViewModelTest : RobolectricTest() {
             viewModel.handleStartup(environment)
 
             assertThat(
-                "startup response should be success",
-                viewModel.flowOfStartupResponse.value,
-                equalTo(DeckPickerViewModel.StartupResponse.Success),
+                "startup should be ready",
+                viewModel.startupState.value,
+                equalTo(StartupState.Ready),
             )
         }
 
@@ -830,15 +891,15 @@ class DeckPickerViewModelTest : RobolectricTest() {
 
             viewModel.handleStartup(environment)
 
-            val response = viewModel.flowOfStartupResponse.value
+            val response = viewModel.startupState.value
             assertThat(
                 "should request permissions",
                 response,
-                instanceOf(DeckPickerViewModel.StartupResponse.RequestPermissions::class.java),
+                instanceOf(StartupState.NeedsPermissions::class.java),
             )
             assertThat(
                 "permissions match",
-                (response as DeckPickerViewModel.StartupResponse.RequestPermissions).requiredPermissions,
+                (response as StartupState.NeedsPermissions).requiredPermissions,
                 equalTo(requiredPermissions),
             )
         }
@@ -856,15 +917,15 @@ class DeckPickerViewModelTest : RobolectricTest() {
             try {
                 viewModel.handleStartup(environment)
 
-                val response = viewModel.flowOfStartupResponse.value
+                val response = viewModel.startupState.value
                 assertThat(
                     "should have fatal error",
                     response,
-                    instanceOf(DeckPickerViewModel.StartupResponse.FatalError::class.java),
+                    instanceOf(StartupState.Failed::class.java),
                 )
                 assertThat(
                     "failure type is database locked",
-                    (response as DeckPickerViewModel.StartupResponse.FatalError).failure,
+                    (response as StartupState.Failed).failure,
                     equalTo(InitialActivity.StartupFailure.DatabaseLocked),
                 )
             } finally {
@@ -885,15 +946,15 @@ class DeckPickerViewModelTest : RobolectricTest() {
             try {
                 viewModel.handleStartup(environment)
 
-                val response = viewModel.flowOfStartupResponse.value
+                val response = viewModel.startupState.value
                 assertThat(
                     "should have fatal error",
                     response,
-                    instanceOf(DeckPickerViewModel.StartupResponse.FatalError::class.java),
+                    instanceOf(StartupState.Failed::class.java),
                 )
                 assertThat(
                     "failure type is SDCardNotMounted",
-                    (response as DeckPickerViewModel.StartupResponse.FatalError).failure,
+                    (response as StartupState.Failed).failure,
                     equalTo(InitialActivity.StartupFailure.SDCardNotMounted),
                 )
             } finally {
@@ -915,15 +976,15 @@ class DeckPickerViewModelTest : RobolectricTest() {
             try {
                 viewModel.handleStartup(environment)
 
-                val response = viewModel.flowOfStartupResponse.value
+                val response = viewModel.startupState.value
                 assertThat(
                     "should have fatal error",
                     response,
-                    instanceOf(DeckPickerViewModel.StartupResponse.FatalError::class.java),
+                    instanceOf(StartupState.Failed::class.java),
                 )
                 assertThat(
                     "failure type is DirectoryNotAccessible",
-                    (response as DeckPickerViewModel.StartupResponse.FatalError).failure,
+                    (response as StartupState.Failed).failure,
                     equalTo(InitialActivity.StartupFailure.DirectoryNotAccessible),
                 )
             } finally {
@@ -1105,6 +1166,83 @@ class DeckPickerViewModelTest : RobolectricTest() {
 
         assertThat("saved", col.decks.getLegacy(parentId)!!.collapsed, equalTo(!collapsedBefore))
         assertThat("shown", viewModel.dueTree?.find(parentId)?.collapsed, equalTo(!collapsedBefore))
+    }
+
+    @Test
+    fun `reloadDeckCounts - publishes the deck list first, then the rest, in two collection calls`() =
+        runTest {
+            addBasicNote()
+            val deckId = addDeck("Selected", setAsSelected = true)
+            val viewModel = DeckPickerViewModel()
+            var deckListShownBeforeSecondCall = false
+
+            val calls =
+                countingOpenCollectionCalls(
+                    beforeCall = { call ->
+                        if (call == 2) {
+                            deckListShownBeforeSecondCall =
+                                viewModel.dueTree != null &&
+                                !viewModel.flowOfCollectionHasNoCards.value
+                            assertNull(viewModel.focusedDeck, "focused deck is only read by the second call")
+                        }
+                    },
+                ) {
+                    viewModel.flowOfDecksReloaded.test {
+                        viewModel.reloadDeckCounts().join()
+                        awaitItem()
+                    }
+                }
+
+            assertEquals(2, calls)
+            assertTrue(deckListShownBeforeSecondCall)
+            assertEquals(deckId, viewModel.focusedDeck)
+            assertEquals(col.sched.studiedToday().replace("\n", " "), viewModel.flowOfStudiedTodayStats.value)
+            assertTrue(viewModel.flowOfTimeUntilNextDay.value > 0)
+        }
+
+    @Test
+    fun `reloadDeckCounts - stops if the collection closes between the two calls`() =
+        runTest {
+            addBasicNote()
+            val viewModel = DeckPickerViewModel()
+
+            val calls =
+                countingOpenCollectionCalls(isClosed = { call -> call == 2 }) {
+                    viewModel.flowOfDecksReloaded.test {
+                        viewModel.reloadDeckCounts().join()
+                        expectNoEvents()
+                    }
+                }
+
+            assertEquals(2, calls)
+            assertNotNull(viewModel.dueTree)
+            assertNull(viewModel.focusedDeck)
+            assertEquals("", viewModel.flowOfStudiedTodayStats.value)
+        }
+
+    /**
+     * @param beforeCall receives the number of the call, starting at 1
+     * @param isClosed whether the collection is reported as closed for a call
+     * @return the number of [withOpenColOrNull] calls made by [block]
+     */
+    private suspend fun countingOpenCollectionCalls(
+        beforeCall: (Int) -> Unit = {},
+        isClosed: (Int) -> Boolean = { false },
+        block: suspend () -> Unit,
+    ): Int {
+        var calls = 0
+        mockkObject(CollectionManager)
+        try {
+            coEvery { withOpenColOrNull(any<Collection.() -> Any?>()) } coAnswers {
+                calls++
+                beforeCall(calls)
+                if (isClosed(calls)) null else callOriginal()
+            }
+            block()
+        } finally {
+            unmockkObject(CollectionManager)
+        }
+        return calls
     }
 
     /** Waits until the thread is queued for the collection, which hands out turns in arrival order */

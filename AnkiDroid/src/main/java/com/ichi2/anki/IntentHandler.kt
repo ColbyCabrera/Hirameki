@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.os.Message
 import androidx.annotation.CheckResult
 import androidx.annotation.VisibleForTesting
 import androidx.core.app.TaskStackBuilder
@@ -15,13 +14,10 @@ import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import androidx.work.WorkManager
 import com.ichi2.anki.common.annotations.NeedsTest
-import com.ichi2.anki.dialogs.DialogHandler.Companion.storeMessage
-import com.ichi2.anki.dialogs.DialogHandlerMessage
-import com.ichi2.anki.dialogs.requireDeckPickerOrShowError
 import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.noteeditor.NoteEditorLauncher
+import com.ichi2.anki.notifications.NotificationId
 import com.ichi2.anki.servicelayer.ScopedStorageService
-import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.utils.MimeTypeUtils
 import com.ichi2.anki.worker.SyncWorker
 import com.ichi2.utils.FileUtil
@@ -88,7 +84,11 @@ class IntentHandler : AbstractIntentHandler() {
                     handleSharedText(intent)
                     finish()
                 }
-            LaunchType.SYNC -> runIfStoragePermissions { handleSyncIntent(reloadIntent, action) }
+            LaunchType.SYNC ->
+                runIfStoragePermissions {
+                    handleSyncIntent()
+                    finish()
+                }
             LaunchType.REVIEW -> runIfStoragePermissions { handleReviewIntent(reloadIntent) }
             LaunchType.DEFAULT_START_APP_IF_NEW -> {
                 Timber.d("onCreate() performing default action")
@@ -147,10 +147,13 @@ class IntentHandler : AbstractIntentHandler() {
         Timber.i("Handling intent to review deck '%d'", deckId)
 
         val reviewIntent =
-            Intent(this, Reviewer::class.java).apply {
+            Reviewer.getIntent(this).apply {
+                // The reviewer selects the deck. Selecting it here would block the main thread until
+                // the sync cancelled in onCreate has released the collection
+                action = Intent.ACTION_VIEW
+                putExtra(Reviewer.EXTRA_DECK_ID, deckId)
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
-        CollectionManager.getColUnsafe().decks.select(deckId)
         // Clean the stack out under the reviewer to avoid any incorrect activities / dialogs /
         // data state from prior app usage showing after reviewer exits if going to reviewer directly
         TaskStackBuilder
@@ -161,17 +164,43 @@ class IntentHandler : AbstractIntentHandler() {
         finish()
     }
 
-    private fun handleSyncIntent(
-        reloadIntent: Intent,
-        action: String?,
-    ) {
+    /**
+     * Handles a request from another app (such as Tasker) to sync, without opening the [DeckPicker].
+     *
+     * Metered connections and local network permissions are handled by [SyncWorker], which waits for
+     * an unmetered network if needed.
+     */
+    private fun handleSyncIntent() {
         Timber.i("Handling Sync Intent")
-        sendDoSyncMsg()
-        reloadIntent.action = action
-        reloadIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        startActivity(reloadIntent)
-        finish()
+        val millisecondsSinceLastSync = millisecondsSinceLastSync()
+        // Prefs.hkey is empty if the server rejected it: isLoggedIn() handles this, savedSyncAuth() does not
+        val auth = if (isLoggedIn() && NetworkUtils.isOnline) savedSyncAuth() else null
+        when {
+            millisecondsSinceLastSync < INTENT_SYNC_MIN_INTERVAL -> {
+                val remainingTimeInSeconds =
+                    max((INTENT_SYNC_MIN_INTERVAL - millisecondsSinceLastSync) / 1000, 1)
+                // getQuantityString needs an int
+                val remaining = min(Int.MAX_VALUE.toLong(), remainingTimeInSeconds).toInt()
+                showSyncErrorNotification(
+                    resources.getQuantityString(
+                        R.plurals.sync_automatic_sync_needs_more_time,
+                        remaining,
+                        remaining,
+                    ),
+                )
+            }
+            auth == null -> showSyncErrorNotification(getString(R.string.youre_offline))
+            else -> SyncWorker.start(this, auth)
+        }
     }
+
+    private fun showSyncErrorNotification(message: String) =
+        showSimpleNotification(
+            getString(R.string.sync_error),
+            message,
+            Channel.SYNC,
+            notificationId = NotificationId.SYNC_ERROR,
+        )
 
     private fun handleFileImport(
         intent: Intent,
@@ -317,6 +346,9 @@ class IntentHandler : AbstractIntentHandler() {
         private const val CLIPBOARD_INTENT = "com.ichi2.anki.COPY_DEBUG_INFO"
         private const val CLIPBOARD_INTENT_EXTRA_DATA = "clip_data"
 
+        /** Minimum time after a successful sync before [LaunchType.SYNC] may sync again: 2 minutes */
+        private const val INTENT_SYNC_MIN_INTERVAL = 2 * 60_000L
+
         private val textMimeTypes = MimeTypeUtils.CSV_TSV_MIME_TYPES
 
         private fun isValidViewIntent(intent: Intent): Boolean {
@@ -371,16 +403,11 @@ class IntentHandler : AbstractIntentHandler() {
         }
 
         /**
-         * Send a Message to AnkiDroidApp so that the DialogMessageHandler forces a sync
+         * Whether handling [launchType] uses the collection in the foreground, so a background sync
+         * which is blocking it should be cancelled.
          */
-        fun sendDoSyncMsg() {
-            // Store the message in AnkiDroidApp message holder, which is loaded later in AnkiActivity.onResume
-            storeMessage(DoSync().toMessage())
-        }
-
         fun requiresCollectionAccess(launchType: LaunchType): Boolean =
             when (launchType) {
-                LaunchType.SYNC,
                 LaunchType.REVIEW,
                 LaunchType.DEFAULT_START_APP_IF_NEW,
                 LaunchType.FILE_IMPORT,
@@ -388,57 +415,11 @@ class IntentHandler : AbstractIntentHandler() {
                 LaunchType.IMAGE_IMPORT,
                 LaunchType.SHARED_TEXT,
                 -> true
-                LaunchType.COPY_DEBUG_INFO -> false
+                // performed by SyncWorker: keep a sync which is already in progress
+                LaunchType.SYNC,
+                LaunchType.COPY_DEBUG_INFO,
+                -> false
             }
-
-        class DoSync :
-            DialogHandlerMessage(
-                which = WhichDialogHandler.MSG_DO_SYNC,
-                analyticName = "DoSyncDialog",
-            ) {
-            override fun handleAsyncMessage(activity: AnkiActivity) {
-                // we may be called via any AnkiActivity but sync is a DeckPicker thing
-                val deckPicker = activity.requireDeckPickerOrShowError() ?: return
-                val res = deckPicker.resources
-                val hkey = Prefs.hkey
-                val millisecondsSinceLastSync = millisecondsSinceLastSync()
-                val limited = millisecondsSinceLastSync < INTENT_SYNC_MIN_INTERVAL
-                if (!limited && !hkey.isNullOrEmpty() && NetworkUtils.isOnline) {
-                    deckPicker.sync()
-                } else {
-                    val err = res.getString(R.string.sync_error)
-                    if (limited) {
-                        val remainingTimeInSeconds =
-                            max((INTENT_SYNC_MIN_INTERVAL - millisecondsSinceLastSync) / 1000, 1)
-                        // getQuantityString needs an int
-                        val remaining = min(Int.MAX_VALUE.toLong(), remainingTimeInSeconds).toInt()
-                        val message =
-                            res.getQuantityString(
-                                R.plurals.sync_automatic_sync_needs_more_time,
-                                remaining,
-                                remaining,
-                            )
-                        deckPicker.showSimpleNotification(err, message, Channel.SYNC)
-                    } else {
-                        deckPicker.showSimpleNotification(
-                            err,
-                            res.getString(R.string.youre_offline),
-                            Channel.SYNC,
-                        )
-                    }
-                }
-                deckPicker.finish()
-            }
-
-            override fun toMessage(): Message = emptyMessage(this.what)
-
-            companion object {
-                const val INTENT_SYNC_MIN_INTERVAL =
-                    (
-                        2 * 60000 // 2min minimum sync interval
-                    ).toLong()
-            }
-        }
 
         /**
          * Returns an intent to review a specific deck.

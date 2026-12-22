@@ -85,7 +85,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Kopieer as Afslag</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d van %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Hernoem</string>
-    <string name="checks_action" maxLength="28">Kontroleer</string>
     <string name="unknown_type_field_warning">Tik antwoord: onbekende veld %s</string>
     <string name="info_rate">Beoordeel Hirameki</string>
     <string name="import_title">Invoer</string>
@@ -264,7 +263,6 @@
     <string name="deck_picker_group" comment="Label for the group of shortcuts related to the deck picker">Pak-Selektor</string>
     <string name="edit_occlusions">Wysig Okkulasies</string>
     <string name="edit_toolbar_item">Wysig Nutsbalk-item</string>
-    <string name="empty_cards" maxLength="28">Leë Kaarte</string>
     <string name="format_font_size">Verander Lettergrootte</string>
     <string name="format_insert_bold">Formateer as Vetgedruk</string>
     <string name="format_insert_italic">Formateer as Kursief</string>

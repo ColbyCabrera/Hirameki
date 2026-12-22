@@ -31,9 +31,6 @@
     <!-- AndroidManifest.xml -->
     <string name="sync_title">Sinkronizazioa</string>
     <string name="sync_database_acknowledge">Bilduma sinkronizatuta</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Lokala</string>
-    <string name="sync_sanity_remote">Urrunekoa</string>
     <!-- Deck Picker Sync Icon -->
     <string name="log_in">Hasi saioa</string>
     <string name="log_out">Saioa itxi</string>

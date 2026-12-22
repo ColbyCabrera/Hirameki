@@ -84,7 +84,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">মার্কডাউন হিসাবে অনুলিপি করুন</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%2$d -র মধ্যে %1$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">পুনঃনামকরণ</string>
-    <string name="checks_action" maxLength="28">চেক করুন</string>
     <string name="unknown_type_field_warning">উত্তর টাইপ করুন: অজানা ফিল্ড %s</string>
     <string name="import_title">আমদানি হচ্ছে</string>
     <string name="import_preparing_file">আমদানির জন্য ফাইল প্রস্তুত করা হচ্ছে&#8230;</string>
@@ -245,7 +244,6 @@
     <string name="deck_picker_group" comment="Label for the group of shortcuts related to the deck picker">ডেক পিকার</string>
     <string name="edit_occlusions">শূন্য স্থান পূরণ সমস্যা সম্পাদনা</string>
     <string name="edit_toolbar_item">টুলবার আইটেম সম্পাদনা করুন</string>
-    <string name="empty_cards" maxLength="28">খালি কার্ডসমূহ</string>
     <string name="format_font_size">ফন্টের আকার পরিবর্তন করুন</string>
     <string name="format_insert_bold">বোল্ড হিসাবে ফর্ম্যাট করা হয়েছে৷</string>
     <string name="format_insert_italic">তির্যক হিসাবে বিন্যাস</string>

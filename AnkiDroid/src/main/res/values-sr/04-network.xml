@@ -34,10 +34,6 @@
     <string name="sync_title">Синхронизација</string>
     <string name="sync_log_uploading_message">Потпуно синхронизовано са локалним подацима</string>
     <string name="sync_database_acknowledge">Колекција синхронизована</string>
-    <string name="sync_corrupt_database">Ваша база података је оштећена. Исправите оштећења пре него што поновите покушај синхронизације.\n\nПогледајте %s о обнављању базе података.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Локално</string>
-    <string name="sync_sanity_remote">Удаљени приступ</string>
     <string name="full_sync_confirmation">Измена, коју сте затражили, захтеваће учитавање целе базе података приликом следеће синхронизације ваше колекције. Ако на другом уређају имате измене које још нису синхронизоване, изгубићете их. Да ли желите да наставите?</string>
     <!-- Deck Picker Sync Icon -->
     <string name="deckpreferences_title">Опције за XXX</string>

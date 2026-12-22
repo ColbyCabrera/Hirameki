@@ -3,20 +3,21 @@
 
 package com.ichi2.anki
 
-import android.content.DialogInterface
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.core.content.edit
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import anki.backend.backendError
 import anki.sync.SyncStatusResponse
 import com.ichi2.anki.CollectionManager.TR
+import com.ichi2.anki.deckpicker.SyncPhase
 import com.ichi2.anki.dialogs.BackupPromptDialog
-import com.ichi2.anki.dialogs.SyncErrorDialog
 import com.ichi2.anki.preferences.sharedPrefs
 import com.ichi2.anki.settings.Prefs
-import com.ichi2.anki.utils.ext.DIALOG_FRAGMENT_TAG
 import com.ichi2.testutils.BackupManagerTestUtilities
 import io.mockk.every
 import io.mockk.mockk
@@ -33,7 +34,6 @@ import org.junit.runner.RunWith
 import org.robolectric.shadows.ShadowDialog
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration.Companion.milliseconds
@@ -46,10 +46,14 @@ class SyncCollectionTooLargeTest : RobolectricTest() {
 
     @Before
     fun setUpTooLargeTest() {
-        getPreferences().edit { putBoolean(IntroductionActivity.INTRODUCTION_SLIDES_SHOWN, true) }
+        getPreferences().edit {
+            putBoolean(IntroductionActivity.INTRODUCTION_SLIDES_SHOWN, true)
+            putBoolean(getResourceString(R.string.sync_status_badge_key), false)
+        }
         BackupManagerTestUtilities.setupSpaceForBackup(targetContext)
         targetContext.sharedPrefs().edit { putBoolean(BackupPromptDialog.BACKUP_PROMPT_DISABLED, true) }
         Prefs.hkey = "test-hkey"
+        Prefs.allowSyncOnMeteredConnections = true
     }
 
     @After
@@ -79,6 +83,35 @@ class SyncCollectionTooLargeTest : RobolectricTest() {
     @Test
     fun `collection too large uses database check dialog`() {
         val message = TR.syncUploadTooLarge("300.14 MB > 300.00 MB")
+        syncTooLargeCollection(message)
+
+        composeTestRule.onNodeWithText(message).assertIsDisplayed()
+        composeTestRule.onNodeWithText(targetContext.getString(R.string.dialog_cancel)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(targetContext.getString(R.string.check_db)).assertIsDisplayed().performClick()
+        waitForCondition("Database check rebuilt dialog to be shown") {
+            (ShadowDialog.getLatestDialog() as? AlertDialog)
+                ?.findViewById<TextView>(android.R.id.message)
+                ?.text
+                ?.toString() == TR.databaseCheckRebuilt()
+        }
+
+        composeTestRule.onNodeWithText(message).assertDoesNotExist()
+    }
+
+    @Test
+    fun `cancel dismisses collection too large dialog`() {
+        val message = TR.syncUploadTooLarge("300.14 MB > 300.00 MB")
+        val deckPicker = syncTooLargeCollection(message)
+        composeTestRule.onNodeWithText(message).assertIsDisplayed()
+
+        composeTestRule.onNodeWithText(targetContext.getString(R.string.dialog_cancel)).performClick()
+
+        composeTestRule.onNodeWithText(message).assertDoesNotExist()
+        assertEquals(SyncPhase.Idle, deckPicker.viewModel.syncPhase.value)
+    }
+
+    /** The error is thrown by the collection, to test the path from there to the dialog */
+    private fun syncTooLargeCollection(message: String): DeckPicker {
         val deckPicker = startRegularActivity<DeckPicker>()
         val spyCol = spyk(col)
         val mockBackend =
@@ -92,42 +125,11 @@ class SyncCollectionTooLargeTest : RobolectricTest() {
         mockkObject(CollectionManager)
         every { CollectionManager.getBackend() } returns mockBackend
 
-        deckPicker.handleNewSync(conflict = null, syncMedia = false)
-        waitForCondition("SyncErrorDialog to be shown") {
-            deckPicker.supportFragmentManager.findFragmentByTag(DIALOG_FRAGMENT_TAG) is SyncErrorDialog
+        deckPicker.sync()
+        waitForCondition("collection too large dialog to be shown") {
+            deckPicker.viewModel.syncPhase.value == SyncPhase.CollectionTooLarge(message)
         }
-
-        val dialogFragment =
-            assertIs<SyncErrorDialog>(deckPicker.supportFragmentManager.findFragmentByTag(DIALOG_FRAGMENT_TAG))
-        val dialog = assertIs<AlertDialog>(dialogFragment.dialog)
-        assertEquals(
-            message,
-            dialog.findViewById<TextView>(android.R.id.message)?.text?.toString(),
-        )
-        assertEquals(
-            targetContext.getString(R.string.check_db),
-            dialog.getButton(DialogInterface.BUTTON_POSITIVE).text.toString(),
-        )
-        assertEquals(
-            targetContext.getString(R.string.dialog_cancel),
-            dialog.getButton(DialogInterface.BUTTON_NEGATIVE).text.toString(),
-        )
-
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        waitForCondition("Database check rebuilt dialog to be shown") {
-            (ShadowDialog.getLatestDialog() as? AlertDialog)
-                ?.findViewById<TextView>(android.R.id.message)
-                ?.text
-                ?.toString() == TR.databaseCheckRebuilt()
-        }
-
-        assertFalse(dialog.isShowing)
-        val rebuiltMessage =
-            (ShadowDialog.getLatestDialog() as AlertDialog)
-                .findViewById<TextView>(android.R.id.message)
-                ?.text
-                ?.toString()
-        assertEquals(TR.databaseCheckRebuilt(), rebuiltMessage)
+        return deckPicker
     }
 
     private fun waitForCondition(

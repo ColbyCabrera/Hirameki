@@ -91,7 +91,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Kopijuoti kaip Markdown</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d iš %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Pervadinti</string>
-    <string name="checks_action" maxLength="28">Patikrinkite</string>
     <string name="unknown_type_field_warning">Atsakymo tipas: nežinomas laukelis %s</string>
     <string name="info_rate">Įvertinkite „Hirameki“</string>
     <string name="import_title">Importuojama</string>
@@ -286,7 +285,6 @@
     <string name="deck_picker_group" comment="Label for the group of shortcuts related to the deck picker">Kortelių rinkinio rinktuvas</string>
     <string name="edit_occlusions">Redaguoti uždengimus</string>
     <string name="edit_toolbar_item">Redaguoti įrankių juostos elementą</string>
-    <string name="empty_cards" maxLength="28">Tuščios kortelės</string>
     <string name="format_font_size">Šrifto dydžio keitimas</string>
     <string name="format_insert_bold">Paryškintas formatas</string>
     <string name="format_insert_italic">Formatas kaip kursyvas</string>

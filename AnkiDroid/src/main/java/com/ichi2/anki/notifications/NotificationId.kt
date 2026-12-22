@@ -5,5 +5,6 @@ package com.ichi2.anki.notifications
 
 object NotificationId {
     const val SYNC = 101
+    const val SYNC_ERROR = 102
     const val SYNC_MEDIA = 123
 }

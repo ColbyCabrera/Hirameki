@@ -122,6 +122,12 @@ open class CardTemplateEditor :
     private var slidingTabLayout: TabLayout? = null
     var tempNoteType: CardTemplateNotetype? = null
         private set
+
+    /**
+     * The note type in the collection when the editor was opened, which [tempNoteType] is compared to
+     * on each edit. `null` until the collection is loaded
+     */
+    private var savedNoteType: String? = null
     private var fieldNames: List<String>? = null
     private var noteTypeId: NoteTypeId = 0
     private var noteId: NoteId = 0
@@ -227,7 +233,6 @@ open class CardTemplateEditor :
 
         // Disable the home icon
         enableToolbar()
-        startLoadingCollection()
 
         if (fragmented) {
             val parentLayout = findViewById<LinearLayout>(R.id.card_template_editor_xl_view)
@@ -245,9 +250,12 @@ open class CardTemplateEditor :
             )
         }
 
-        // Open TemplatePreviewerFragment if in fragmented mode
-        loadTemplatePreviewerFragmentIfFragmented()
         onBackPressedDispatcher.addCallback(this, displayDiscardChangesCallback)
+
+        // Restored edits don't need the collection. Show them now, as the restored fragments use the
+        // tabs, and the selected tab is restored after onCreate
+        if (tempNoteType != null) showNoteType()
+        startLoadingCollection()
     }
 
     /**
@@ -334,12 +342,20 @@ open class CardTemplateEditor :
         // without this call the editor doesn't see the latest changes to notetypes, see #16630
         @NeedsTest("Add test to check that renaming notetypes in ManageNotetypes is seen in CardTemplateEditor(#16630)")
         col.notetypes.clearCache()
+        val noteType = col.notetypes.get(noteTypeId)
+        savedNoteType = noteType?.toString()
         // The first time the activity loads it has a model id but no edits yet, so no edited model
         // take the passed model id load it up for editing
         if (tempNoteType == null) {
-            tempNoteType = CardTemplateNotetype(col.notetypes.get(noteTypeId)!!.deepClone())
+            tempNoteType = CardTemplateNotetype(noteType!!.deepClone())
             // Timber.d("onCollectionLoaded() model is %s", mTempModel.getModel().toString(2));
+            showNoteType()
         }
+        displayDiscardChangesCallback.isEnabled = noteTypeHasChanged()
+    }
+
+    /** Sets up the tabs, title and previewer once [tempNoteType] is available */
+    private fun showNoteType() {
         fieldNames = tempNoteType!!.notetype.fieldsNames
         // Set up the ViewPager with the sections adapter.
         viewPager.adapter = TemplatePagerAdapter(this@CardTemplateEditor)
@@ -363,12 +379,13 @@ open class CardTemplateEditor :
         if (startingOrdId != -1) {
             viewPager.setCurrentItem(startingOrdId, animationDisabled())
         }
+
+        // Open TemplatePreviewerFragment if in fragmented mode
+        loadTemplatePreviewerFragmentIfFragmented()
     }
 
-    fun noteTypeHasChanged(): Boolean {
-        val oldNoteType: NotetypeJson? = getColUnsafe.notetypes.get(noteTypeId)
-        return tempNoteType != null && tempNoteType!!.notetype.toString() != oldNoteType.toString()
-    }
+    /** Restored edits are assumed to be changes until the collection is loaded */
+    fun noteTypeHasChanged(): Boolean = tempNoteType != null && tempNoteType!!.notetype.toString() != savedNoteType
 
     private fun showDiscardChangesDialog() =
         DiscardChangesDialog.showDialog(this) {

@@ -23,13 +23,6 @@ import android.widget.TextView
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.updatePadding
 import androidx.core.widget.doOnTextChanged
 import androidx.recyclerview.widget.DividerItemDecoration
@@ -37,8 +30,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.textfield.TextInputLayout
 import com.ichi2.anki.R
-import com.ichi2.anki.ui.compose.components.CheckboxPrompt
-import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
 import com.ichi2.themes.Themes
 import com.ichi2.ui.FixedTextView
 import com.ichi2.utils.HandlerUtils.executeOnMainThread
@@ -188,50 +179,6 @@ fun AlertDialog.Builder.createAndApply(block: AlertDialog.() -> Unit): AlertDial
 fun AlertDialog.Builder.create(block: AlertDialog.Builder.() -> Unit): AlertDialog {
     block()
     return create()
-}
-
-/**
- * Adds a checkbox to the dialog, whilst continuing to display the value of [message]
- * @param stringRes The string resource to display for the checkbox label.
- * @param text The literal string to display for the checkbox label.
- * @param isCheckedDefault Whether or not the checkbox is initially checked.
- * @param onToggle A listener invoked when the checkbox is checked or unchecked.
- */
-fun AlertDialog.Builder.checkBoxPrompt(
-    @StringRes stringRes: Int? = null,
-    text: CharSequence? = null,
-    isCheckedDefault: Boolean = false,
-    onToggle: (checked: Boolean) -> Unit,
-): AlertDialog.Builder {
-    if (stringRes == null && text == null) {
-        throw IllegalArgumentException("either `stringRes` or `text` must be set")
-    }
-    val checkBoxLabel = (if (stringRes != null) context.getString(stringRes) else text).toString()
-
-    return this.setView(
-        ComposeView(context).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent {
-                AnkiDroidTheme {
-                    var isChecked by rememberSaveable {
-                        mutableStateOf(isCheckedDefault)
-                    }
-                    // Report initial/restored state to the caller
-                    LaunchedEffect(Unit) {
-                        onToggle(isChecked)
-                    }
-                    CheckboxPrompt(
-                        text = checkBoxLabel,
-                        isChecked = isChecked,
-                        onCheckedChange = {
-                            isChecked = it
-                            onToggle(it)
-                        },
-                    )
-                }
-            }
-        },
-    )
 }
 
 /**

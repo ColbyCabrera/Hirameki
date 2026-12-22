@@ -83,7 +83,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">മാർക്ക്ഡൗൺ ആയി പകർത്തുക</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d / %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">പേരുമാറ്റുക</string>
-    <string name="checks_action" maxLength="28">പരിശോധിക്കുക</string>
     <string name="unknown_type_field_warning">ഉത്തരം ടൈപ്പ് ചെയ്യുക: അജ്ഞാത ഫീൽഡ് %s</string>
     <string name="import_title">ഇറക്കുമതി ചെയ്യുന്നു</string>
     <string name="import_preparing_file">ഇറക്കുമതിക്കായി ഫയൽ തയ്യാറാക്കുന്നു&#8230;</string>
@@ -229,7 +228,6 @@
     <string name="deck_picker_group" comment="Label for the group of shortcuts related to the deck picker">ഡെക്ക് പിക്കർ</string>
     <string name="edit_occlusions">അടവുകൾ എഡിറ്റ് ചെയ്യുക</string>
     <string name="edit_toolbar_item">ടൂൾബാർ ഇനം എഡിറ്റ് ചെയ്യുക</string>
-    <string name="empty_cards" maxLength="28">ശൂന്യമായ കാർഡുകൾ</string>
     <string name="import_deck">ഇറക്കുമതി ഡെക്ക്</string>
     <string name="import_error_copy_to_cache">ഫയൽ കാഷെ ചെയ്യുന്നതിൽ പരാജയപ്പെട്ടു (ഒരുപക്ഷേ സ്റ്റോറേജ് ഇടം തീർന്നിരിക്കാം)</string>
     <string name="menu__deck_options" maxLength="28">ഡെക്ക് ഓപ്ഷനുകൾ</string>

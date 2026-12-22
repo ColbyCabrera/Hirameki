@@ -87,7 +87,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Copiar como Markdown</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d de %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Renomear</string>
-    <string name="checks_action" maxLength="28">Verificar</string>
     <string name="unknown_type_field_warning">Escrever resposta: campo desconhecido %s</string>
     <string name="info_rate">Classificar Hirameki</string>
     <string name="import_title">A importar</string>
@@ -279,7 +278,6 @@
     <string name="deck_picker_group" comment="Label for the group of shortcuts related to the deck picker">Ecrã de Selecção de Baralhos</string>
     <string name="edit_occlusions">Editar Oclusões</string>
     <string name="edit_toolbar_item">Editar entrada para a Barra de Ferramentas</string>
-    <string name="empty_cards" maxLength="28">Fichas vazias</string>
     <string name="format_font_size">Alterar o tamanho de letra</string>
     <string name="format_insert_bold">Colocar em Negrito</string>
     <string name="format_insert_italic">Colocar em Itálico</string>

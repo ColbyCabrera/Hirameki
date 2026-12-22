@@ -84,7 +84,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">మార్క్‌డౌన్‌గా కాపీ చేయండి</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%2$dలో %1$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">పేరుమార్చు</string>
-    <string name="checks_action" maxLength="28">తనిఖీ</string>
     <string name="unknown_type_field_warning">సమాధానం టైప్: తెలియని ఫీల్డ్ %s</string>
     <string name="info_rate">రేట్ Hirameki</string>
     <string name="import_title">దిగుమతి</string>
@@ -264,7 +263,6 @@
     <string name="deck_picker_group" comment="Label for the group of shortcuts related to the deck picker">డెక్ పికర్</string>
     <string name="edit_occlusions">మూసివేతలను సవరించండి</string>
     <string name="edit_toolbar_item">టూల్‌బార్ అంశాన్ని సవరించండి</string>
-    <string name="empty_cards" maxLength="28">ఖాళీ కార్డులు</string>
     <string name="format_font_size">ఫాంట్ పరిమాణాన్ని మార్చండి</string>
     <string name="format_insert_bold">బోల్డ్‌గా ఫార్మాట్ చేయండి</string>
     <string name="format_insert_italic">ఇటాలిక్‌గా ఫార్మాట్ చేయండి</string>

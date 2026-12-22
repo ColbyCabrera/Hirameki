@@ -38,10 +38,6 @@
     <string name="sync_title">Sinkronisasi</string>
     <string name="sync_log_uploading_message">Sinkronisasi penuh dari lokal</string>
     <string name="sync_database_acknowledge">Koleksi disinkronkan</string>
-    <string name="sync_corrupt_database">Basis data Anda rusak. Perbaiki sebelum mencoba sinkronisasi lagi.\n\n Lihat %s untuk informasi tentang memperbaiki basis data Anda.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Lokal</string>
-    <string name="sync_sanity_remote">Jarak jauh</string>
     <string name="full_sync_confirmation">Perubahan yang diminta mengharuskan basis data diunggah seluruhnya saat Anda melakukan sinkronisasi koleksi Anda. Jika Anda memiliki ulasan atau perubahan lainnya yang menunggu di perangkat lain yang belum disinkronkan di sini, mereka akan hilang. Lanjutkan?</string>
     <!-- Deck Picker Sync Icon -->
     <string name="sync_menu_title_no_account">Sinkronisasi (masuk)</string>

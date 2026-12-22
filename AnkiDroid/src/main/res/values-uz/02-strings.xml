@@ -108,7 +108,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Markdown sifatida nusxa oliş</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%2$d dan %1$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Nomini özgartiriş</string>
-    <string name="checks_action" maxLength="28">Tekşiriş</string>
     <string name="unknown_type_field_warning">Kiritiş javobi: nomaʼlum %s maydoni</string>
     <string name="info_rate">Hiramekiʼga baho beriş</string>
     <string name="import_title">Import qiliş</string>
@@ -310,7 +309,6 @@
     <string name="check_media" maxLength="28">Media fayllarni tekshirish</string>
     <string name="confirm_map_cards_to_nothing">Hech narsaga mos kelmaydigan kartalar oʻchiriladi. Agar qaydda boshqa kartalar qolmasa, u yoʻqoladi. Rostdan ham davom ettirmoqchimisiz?</string>
     <string name="custom_study" maxLength="28">Maxsus oʻrganish</string>
-    <string name="empty_cards" maxLength="28">Boʻsh kartalar</string>
     <string name="import_error_copy_to_cache">Faylni keshlash amalga oshmadi (xotirada joy qolmagan boʻlishi mumkin)</string>
     <string name="intro_get_started" comment="Action to start AnkiDroid for the first time without syncing from AnkiWeb">Boshlash</string>
     <string name="menu__deck_options" maxLength="28">Dasta parametrlari</string>

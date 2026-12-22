@@ -39,10 +39,6 @@
     <string name="sync_log_uploading_message">Fuld synkronisering fra lokalt lager</string>
     <string name="sync_database_acknowledge">Samling synkroniseret</string>
     <string name="col_synced_media_in_background">Samling synkroniseret. Medier synkroniseres i baggrunden.</string>
-    <string name="sync_corrupt_database">Din database er beskadiget. Ret den, før du igen forsøger at synkronisere.\n\nSe %s for oplysninger om reparation af din database.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Lokal</string>
-    <string name="sync_sanity_remote">Ekstern</string>
     <string name="one_way_sync_title" maxLength="41">Envejs-synkronisering</string>
     <string name="one_way_sync_confirmation">Envejs-synkronisering anmodet</string>
     <string name="full_sync_confirmation">Den ønskede ændring vil kræve en fuld upload af databasen, næste gang du synkroniserer din samling. Hvis du har anmeldelser eller andre ændringer, der venter på en anden enhed, der ikke er synkroniseret her endnu, vil de gå tabt. Fortsæt?</string>

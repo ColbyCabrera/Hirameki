@@ -110,7 +110,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">העתק בתור Markdown</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d מ-%2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">שינוי שם</string>
-    <string name="checks_action" maxLength="28">בדוק</string>
     <string name="unknown_type_field_warning">הקלד תשובה: שדה אינו מוכר %s</string>
     <string name="info_rate">דירוג Hirameki</string>
     <string name="import_title">מתבצע ייבוא</string>
@@ -317,7 +316,6 @@
     <string name="confirm_map_cards_to_nothing">קלף שממופה לכלום ימחק. אם לרשימה אין קלפים נותרים, היא תימחק. להמשיך?</string>
     <string name="custom_study" maxLength="28">אימון נוסף</string>
     <string name="deck_picker_group" comment="Label for the group of shortcuts related to the deck picker">בוחר החפיסה</string>
-    <string name="empty_cards" maxLength="28">כרטסיות ריקות</string>
     <string name="format_deck_description_as_markdown">עיצוב כ-Markdown</string>
     <string name="import_deck">ייבוא חפיסה</string>
     <string name="import_error_copy_to_cache">לא הצליח לשמור את הקובץ במטמון (ייתכן ששטח האחסון נגמר)</string>

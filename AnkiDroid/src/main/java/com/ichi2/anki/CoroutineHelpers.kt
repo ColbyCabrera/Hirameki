@@ -444,7 +444,6 @@ suspend fun <T> FragmentActivity.withProgress(
     progressContext: ProgressContext = ProgressContext(),
     extractProgress: ProgressContext.() -> Unit,
     onCancel: ((Backend) -> Unit)? = { it.setWantsAbort() },
-    @StringRes manualCancelButton: Int? = null,
     op: suspend () -> T,
 ): T {
     val backend = CollectionManager.getBackend()
@@ -458,7 +457,6 @@ suspend fun <T> FragmentActivity.withProgress(
             } else {
                 null
             },
-        manualCancelButton = manualCancelButton,
     ) { dialog ->
         backend.withProgress(
             progressContext = progressContext,
@@ -511,14 +509,12 @@ suspend fun <T> withProgressDialog(
     context: FragmentActivity,
     onCancel: (() -> Unit)?,
     delayMillis: Long = 600,
-    @StringRes manualCancelButton: Int? = null,
     op: suspend (ProgressDialogControl) -> T,
 ): T =
     coroutineScope {
         val dialog =
             ProgressDialogFragment().apply {
                 setOnCancel(onCancel)
-                manualCancelButton?.let { setCancelButton(it) }
             }
         val control =
             object : ProgressDialogControl {
@@ -536,8 +532,7 @@ suspend fun <T> withProgressDialog(
                 if (!AnkiDroidApp.instance.progressDialogShown) {
                     Timber.i(
                         """Displaying progress dialog: ${delayMillis}ms elapsed; 
-                |cancellable: ${onCancel != null}; 
-                |manualCancel: ${manualCancelButton != null}
+                |cancellable: ${onCancel != null}
                 |
                         """.trimMargin(),
                     )
@@ -547,8 +542,7 @@ suspend fun <T> withProgressDialog(
                 } else {
                     Timber.w(
                         """A progress dialog is already displayed, not displaying progress dialog: 
-                |cancellable: ${onCancel != null}; 
-                |manualCancel: ${manualCancelButton != null}
+                |cancellable: ${onCancel != null}
                 |
                         """.trimMargin(),
                     )

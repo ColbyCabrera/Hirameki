@@ -10,12 +10,12 @@ import com.ichi2.anki.AnkiActivity
 import com.ichi2.anki.CollectionLoadingErrorDialog
 import com.ichi2.anki.CrashReportData.Companion.toCrashReportData
 import com.ichi2.anki.DeckPicker
-import com.ichi2.anki.IntentHandler
 import com.ichi2.anki.OneWaySyncDialog
 import com.ichi2.anki.R
 import com.ichi2.anki.analytics.UsageAnalytics
 import com.ichi2.anki.dialogs.DialogHandler.Companion.storeMessage
 import com.ichi2.anki.showError
+import com.ichi2.anki.showSimpleNotification
 import com.ichi2.utils.HandlerUtils.getDefaultLooper
 import com.ichi2.utils.ImportUtils
 import timber.log.Timber
@@ -88,7 +88,7 @@ class DialogHandler(
  *
  * Restoration + handling is performed in [AnkiActivity.onResume].
  * It is assumed that the [DeckPicker] will be the inheritor of AnkiActivity at this time.
- * As this is provided as the intent from [AnkiActivity.showSimpleNotification]
+ * As this is provided as the intent from [showSimpleNotification]
  */
 abstract class DialogHandlerMessage protected constructor(
     val which: WhichDialogHandler,
@@ -109,26 +109,23 @@ abstract class DialogHandlerMessage protected constructor(
                 WhichDialogHandler.MSG_SHOW_COLLECTION_LOADING_ERROR_DIALOG -> CollectionLoadingErrorDialog()
                 WhichDialogHandler.MSG_SHOW_COLLECTION_IMPORT_REPLACE_DIALOG -> ImportUtils.CollectionImportReplace.fromMessage(message)
                 WhichDialogHandler.MSG_SHOW_COLLECTION_IMPORT_ADD_DIALOG -> ImportUtils.CollectionImportAdd.fromMessage(message)
-                WhichDialogHandler.MSG_SHOW_SYNC_ERROR_DIALOG -> SyncErrorDialog.SyncErrorDialogMessageHandler.fromMessage(message)
                 WhichDialogHandler.MSG_SHOW_DATABASE_ERROR_DIALOG -> DatabaseErrorDialog.ShowDatabaseErrorDialog.fromMessage(message)
                 WhichDialogHandler.MSG_SHOW_ONE_WAY_SYNC_DIALOG -> OneWaySyncDialog.fromMessage(message)
-                WhichDialogHandler.MSG_DO_SYNC -> IntentHandler.Companion.DoSync()
                 WhichDialogHandler.MSG_EXPORT_READY -> ExportReadyDialog.ExportReadyDialogMessage.fromMessage(message)
             }
     }
 
     /** A list of unique values to be used in [DialogHandler]
-     * @param what Ensures that a [Message] is provided with a unique value */
+     * @param what Ensures that a [Message] is provided with a unique value.
+     *  Don't reuse 3 or 8: they were used by the removed `MSG_SHOW_SYNC_ERROR_DIALOG` and `MSG_DO_SYNC` */
     enum class WhichDialogHandler(
         val what: Int,
     ) {
         MSG_SHOW_COLLECTION_LOADING_ERROR_DIALOG(0),
         MSG_SHOW_COLLECTION_IMPORT_REPLACE_DIALOG(1),
         MSG_SHOW_COLLECTION_IMPORT_ADD_DIALOG(2),
-        MSG_SHOW_SYNC_ERROR_DIALOG(3),
         MSG_SHOW_DATABASE_ERROR_DIALOG(6),
         MSG_SHOW_ONE_WAY_SYNC_DIALOG(7),
-        MSG_DO_SYNC(8),
         MSG_EXPORT_READY(10),
         ;
 

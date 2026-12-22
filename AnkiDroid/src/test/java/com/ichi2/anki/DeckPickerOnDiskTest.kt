@@ -7,6 +7,7 @@ package com.ichi2.anki
 import android.content.Intent
 import androidx.core.content.edit
 import com.ichi2.anki.common.utils.annotation.KotlinCleanup
+import com.ichi2.anki.deckpicker.DeckListState
 import com.ichi2.anki.dialogs.DatabaseErrorDialog.DatabaseErrorDialogType
 import com.ichi2.anki.exception.UnknownDatabaseVersionException
 import com.ichi2.anki.preferences.sharedPrefs
@@ -14,7 +15,6 @@ import com.ichi2.testutils.DbUtils
 import com.ichi2.testutils.common.Flaky
 import com.ichi2.testutils.common.OS
 import com.ichi2.utils.ResourceLoader
-import kotlinx.coroutines.flow.first
 import org.hamcrest.MatcherAssert.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.Before
@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.io.File
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
 @KotlinCleanup("SPMockBuilder")
@@ -74,9 +75,7 @@ class DeckPickerOnDiskTest : RobolectricTest() {
                 )
                 assertThat(
                     "Decks should be visible",
-                    deckPicker.viewModel.flowOfDeckList
-                        .first()
-                        .data.size,
+                    assertIs<DeckListState.Loaded>(deckPicker.viewModel.deckListState.value).decks.size,
                     equalTo(1),
                 )
             } finally {

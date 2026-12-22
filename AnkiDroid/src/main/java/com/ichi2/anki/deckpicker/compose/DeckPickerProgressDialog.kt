@@ -19,10 +19,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.ichi2.anki.R
 
 /**
  * Progress dialog used for longer running deck picker operations such as sync.
+ *
+ * Only closed by its button: a stray tap or back press must not cancel a one-way sync.
  */
 @Composable
 fun DeckPickerProgressDialog(
@@ -31,7 +34,8 @@ fun DeckPickerProgressDialog(
     onCancel: () -> Unit,
 ) {
     AlertDialog(
-        onDismissRequest = onCancel,
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
         title = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(text = title)

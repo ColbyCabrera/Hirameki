@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ichi2.anki.CollectionManager.CollectionOpenFailure
 import com.ichi2.anki.backend.DatabaseCorruption
 import com.ichi2.anki.exception.CollectionLockedException
+import com.ichi2.testutils.whileQueueIsHeld
 import net.ankiweb.rsdroid.BackendException.BackendDbException.BackendDbLockedException
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,6 +46,22 @@ class CollectionManagerTest : RobolectricTest() {
 
             CollectionManager.setColForTests(null)
             assertFalse(CollectionManager.isCollectionOpenFlow.value)
+        }
+
+    @Test
+    fun `isOpenWithoutWaiting does not wait for the queue`() {
+        assertFalse(CollectionManager.isOpenWithoutWaiting())
+        whileQueueIsHeld { assertTrue(CollectionManager.isOpenWithoutWaiting()) }
+    }
+
+    @Test
+    fun `isOpenWithoutWaiting is false if the collection was closed directly`() =
+        runTest {
+            // as a failed repair does
+            CollectionManager.withCol { close() }
+
+            assertTrue(CollectionManager.isCollectionOpenFlow.value)
+            assertFalse(CollectionManager.isOpenWithoutWaiting())
         }
 
     @Test

@@ -25,6 +25,5 @@
     <string name="password">ពាក្យសម្ងាត់</string>
     <string name="sign_up_description">មិនមានគណនី AnkiWeb? វា free ទេ!</string>
     <!-- AndroidManifest.xml -->
-    <!-- Please run ‘Check database’ before syncing -->
     <!-- Deck Picker Sync Icon -->
 </resources>

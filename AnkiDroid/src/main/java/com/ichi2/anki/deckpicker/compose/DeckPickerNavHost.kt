@@ -32,6 +32,7 @@ import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -42,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,25 +58,26 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.flowWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import com.ichi2.anki.CardBrowser
-import com.ichi2.anki.ConflictResolution
 import com.ichi2.anki.R
 import com.ichi2.anki.SyncIconState
+import com.ichi2.anki.browser.CardBrowserActionHandler
 import com.ichi2.anki.browser.CardBrowserViewModel
+import com.ichi2.anki.deckpicker.DeckListState
 import com.ichi2.anki.deckpicker.DeckPickerComposeEffect
 import com.ichi2.anki.deckpicker.DeckPickerViewModel
 import com.ichi2.anki.deckpicker.DeckSelectionResult
 import com.ichi2.anki.deckpicker.DeckSelectionType
 import com.ichi2.anki.deckpicker.DisplayDeckNode
+import com.ichi2.anki.deckpicker.StartupState
 import com.ichi2.anki.dialogs.compose.AnalyticsOptInDialog
 import com.ichi2.anki.dialogs.compose.BackupNoSpaceLeftDialog
 import com.ichi2.anki.dialogs.compose.ConfirmDeleteDeckDialog
 import com.ichi2.anki.dialogs.compose.CreateDeckDialog
 import com.ichi2.anki.dialogs.compose.ErrorDialog
-import com.ichi2.anki.dialogs.compose.LoginToAnkiWebDialog
-import com.ichi2.anki.dialogs.compose.NetworkErrorDialog
 import com.ichi2.anki.dialogs.compose.NoSpaceLeftDialog
 import com.ichi2.anki.dialogs.customstudy.CustomStudyDialog
 import com.ichi2.anki.navigation.CardBrowserScreen
@@ -91,9 +94,7 @@ import com.ichi2.anki.navigation.toEntries
 import com.ichi2.anki.notetype.compose.ManageNoteTypesRoute
 import com.ichi2.anki.pages.StatisticsScreen
 import com.ichi2.anki.preferences.PreferencesActivity
-import com.ichi2.anki.ui.compose.LocalNetworkPermissionDialogState
-import com.ichi2.anki.ui.compose.LocalNetworkPermissionPermanentlyDeniedDialog
-import com.ichi2.anki.ui.compose.LocalNetworkPermissionRationaleDialog
+import com.ichi2.anki.ui.compose.components.LoadingIndicator
 import com.ichi2.anki.ui.compose.contribute.ContributeScreen
 import com.ichi2.anki.ui.compose.help.HelpScreen
 import com.ichi2.anki.ui.compose.navigation.AnkiNavigationRail
@@ -106,14 +107,13 @@ import com.ichi2.anki.ui.compose.CongratsScreen as CongratsComposable
  */
 private data class DeckPickerDrawerState(
     val fragmented: Boolean,
-    val deckList: DeckPickerViewModel.FlattenedDeckList,
+    val deckListState: DeckListState,
     val isSyncing: Boolean,
     val searchQuery: String,
     val studyOptionsData: StudyOptionsData?,
     val requestSearchFocus: Boolean,
     val snackbarHostState: SnackbarHostState,
     val syncState: SyncIconState,
-    val isInInitialState: Boolean?,
     val drawerState: DrawerState,
 )
 
@@ -197,26 +197,25 @@ internal fun selectedNavigationItemForRoute(
  * This owns the navigation graph for the deck picker, tablet card browser, statistics/help flows,
  * and note-type management screen while delegating business state to [DeckPickerViewModel].
  *
+ * @param cardBrowserViewModel Provides the tablet card browser's view model. Only invoked once
+ * [CardBrowserScreen] is composed: creating the view model starts a card search.
+ * @param actionHandler Provides the tablet card browser's actions, under the same conditions.
  * @param fragmented Whether the deck picker is currently shown in the split tablet layout.
  */
 @Composable
 fun DeckPickerNavHost(
     navigator: Navigator,
     viewModel: DeckPickerViewModel,
-    cardBrowserViewModel: CardBrowserViewModel,
-    actionHandler: com.ichi2.anki.browser.CardBrowserActionHandler,
+    cardBrowserViewModel: () -> CardBrowserViewModel,
+    actionHandler: () -> CardBrowserActionHandler,
     fragmented: Boolean,
     onLaunchIntent: (Intent) -> Unit,
     onAddNote: () -> Unit,
     onAddSharedDeck: () -> Unit,
     onAddFilteredDeck: () -> Unit,
     onShowDialogFragment: (DialogFragment) -> Unit,
-    onInvalidateOptionsMenu: () -> Unit,
-    onLoginToAnkiWeb: () -> Unit,
-    onLocalNetworkPermissionRequest: (ConflictResolution?) -> Unit,
     onImport: () -> Unit,
     onExport: () -> Unit,
-    onFinish: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val fragmentActivity = context as? FragmentActivity
@@ -235,7 +234,6 @@ fun DeckPickerNavHost(
     val currentOnAddSharedDeck by rememberUpdatedState(onAddSharedDeck)
     val currentOnAddFilteredDeck by rememberUpdatedState(onAddFilteredDeck)
     val currentOnShowDialogFragment by rememberUpdatedState(onShowDialogFragment)
-    val currentOnInvalidateOptionsMenu by rememberUpdatedState(onInvalidateOptionsMenu)
     val currentOnImport by rememberUpdatedState(onImport)
     val currentOnExport by rememberUpdatedState(onExport)
 
@@ -343,13 +341,12 @@ fun DeckPickerNavHost(
 
             entry<CardBrowserScreen> {
                 DeckPickerTabletCardBrowser(
-                    cardBrowserViewModel = currentCardBrowserViewModel,
-                    actionHandler = currentActionHandler,
+                    cardBrowserViewModel = currentCardBrowserViewModel(),
+                    actionHandler = currentActionHandler(),
                     onNavigateToDecks = { currentNavigator.navigate(DeckPickerScreen, resetToRoot = true) },
                     onAddFilteredDeck = currentOnAddFilteredDeck,
                     onAddNote = currentOnAddNote,
                     onShowDialogFragment = currentOnShowDialogFragment,
-                    onInvalidateOptionsMenu = currentOnInvalidateOptionsMenu,
                 )
             }
 
@@ -408,107 +405,68 @@ fun DeckPickerNavHost(
             style = if (fragmented) PredictiveBackStyle.Pane else PredictiveBackStyle.Window,
         )
     }
-
-    DeckPickerDialogs(
-        viewModel = viewModel,
-        onLoginToAnkiWeb = onLoginToAnkiWeb,
-        onLocalNetworkPermissionRequest = onLocalNetworkPermissionRequest,
-        onFinish = onFinish,
-    )
 }
 
 /**
- * Deck picker dialogs, drawn above [NavDisplay] so they appear on every route, such as when the
- * tablet card browser asks for a new filtered deck.
+ * Shown in place of [DeckPickerNavHost] while the collection can't be used.
+ *
+ * Progress is only shown while startup is running. Afterwards, whatever closed the collection or
+ * needs the user to act shows its own UI above this.
  */
 @Composable
-private fun DeckPickerDialogs(
+fun DeckPickerLoadingScreen(
+    startupState: StartupState,
+    modifier: Modifier = Modifier,
+) {
+    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        when (startupState) {
+            StartupState.Loading -> LoadingIndicator()
+            // Ready: a restore, import or sync closed the collection, and shows its own progress
+            StartupState.Ready, is StartupState.NeedsPermissions, is StartupState.Failed -> {}
+        }
+    }
+}
+
+/**
+ * Deck picker dialogs. Hosted beside [DeckPickerNavHost] so they appear on every route, such as when
+ * the tablet card browser asks for a new filtered deck, and while the collection is closed.
+ *
+ * @param canUseCollection Whether to show the dialogs which read the collection
+ */
+@Composable
+fun DeckPickerDialogs(
     viewModel: DeckPickerViewModel,
+    canUseCollection: Boolean,
     onLoginToAnkiWeb: () -> Unit,
-    onLocalNetworkPermissionRequest: (ConflictResolution?) -> Unit,
+    onLocalNetworkPermissionRequest: () -> Unit,
     onFinish: () -> Unit,
 ) {
-    val syncDialogState by viewModel.syncDialogState.collectAsStateWithLifecycle()
-    val showLoginToAnkiWebDialog by viewModel.showLoginToAnkiWebDialog.collectAsStateWithLifecycle()
-    val showNetworkErrorDialog by viewModel.showNetworkErrorDialog.collectAsStateWithLifecycle()
     val createDeckDialogState by viewModel.createDeckDialogState.collectAsStateWithLifecycle()
     val showNoSpaceLeftDialog by viewModel.showNoSpaceLeftDialog.collectAsStateWithLifecycle()
     val showBackupNoSpaceLeftDialog by viewModel.showBackupNoSpaceLeftDialog.collectAsStateWithLifecycle()
     val showAnalyticsOptInDialog by viewModel.showAnalyticsOptInDialog.collectAsStateWithLifecycle()
     val showDeleteDeckConfirmation by viewModel.showDeleteDeckConfirmation.collectAsStateWithLifecycle()
-    val localNetworkPermissionDialogState by viewModel.localNetworkPermissionDialogState.collectAsStateWithLifecycle()
 
-    val errorMessageState = viewModel.onError.collectAsStateWithLifecycle(initialValue = null)
-    var errorMessage by remember(errorMessageState.value) { mutableStateOf(errorMessageState.value) }
-    errorMessage?.let { message ->
+    // Shown one at a time. Saved, as an error is no longer in the ViewModel once it's received
+    var errorMessages by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.errors.collect { errorMessages += it }
+        }
+    }
+    errorMessages.firstOrNull()?.let { message ->
         ErrorDialog(
             errorMessage = message,
-            onDismissRequest = { errorMessage = null },
+            onDismissRequest = { errorMessages = errorMessages.drop(1) },
         )
     }
 
-    localNetworkPermissionDialogState?.let { dialogState ->
-        when (dialogState) {
-            is LocalNetworkPermissionDialogState.Rationale ->
-                LocalNetworkPermissionRationaleDialog(
-                    endpoint = dialogState.endpoint,
-                    onContinue = {
-                        viewModel.dismissLocalNetworkPermissionDialog()
-                        onLocalNetworkPermissionRequest(dialogState.conflict)
-                    },
-                    onDismiss = { viewModel.dismissLocalNetworkPermissionDialog() },
-                )
-
-            is LocalNetworkPermissionDialogState.PermanentlyDenied ->
-                LocalNetworkPermissionPermanentlyDeniedDialog(
-                    endpoint = dialogState.endpoint,
-                    onDismiss = { viewModel.dismissLocalNetworkPermissionDialog() },
-                )
-        }
-    }
-
-    if (showLoginToAnkiWebDialog) {
-        LoginToAnkiWebDialog(
-            onDismissRequest = { viewModel.setShowLoginToAnkiWebDialog(false) },
-            onLoginClick = {
-                viewModel.setShowLoginToAnkiWebDialog(false)
-                onLoginToAnkiWeb()
-            },
-        )
-    }
-
-    if (showNetworkErrorDialog) {
-        NetworkErrorDialog(
-            onDismissRequest = { viewModel.setShowNetworkErrorDialog(false) },
-            onRetry = {
-                viewModel.setShowNetworkErrorDialog(false)
-                viewModel.sync()
-            },
-        )
-    }
-
-    syncDialogState?.let {
-        DeckPickerProgressDialog(
-            title = it.title,
-            message = it.message,
-            onCancel = it.onCancel,
-        )
-    }
-
-    when (val state = createDeckDialogState) {
-        is DeckPickerViewModel.CreateDeckDialogState.Visible -> {
-            CreateDeckDialog(
-                onDismissRequest = { viewModel.dismissCreateDeckDialog() },
-                onConfirm = { name -> viewModel.createDeck(name, state) },
-                dialogType = state.type,
-                title = stringResource(state.titleResId),
-                initialDeckName = state.initialName,
-                validateDeckName = { viewModel.validateDeckName(it, state) },
-            )
-        }
-
-        DeckPickerViewModel.CreateDeckDialogState.Hidden -> {}
-    }
+    SyncPhaseDialogs(
+        viewModel = viewModel,
+        onLoginToAnkiWeb = onLoginToAnkiWeb,
+        onLocalNetworkPermissionRequest = onLocalNetworkPermissionRequest,
+    )
 
     if (showNoSpaceLeftDialog) {
         NoSpaceLeftDialog(
@@ -533,6 +491,23 @@ private fun DeckPickerDialogs(
                 viewModel.setAnalyticsOptIn(optIn)
             },
         )
+    }
+
+    if (!canUseCollection) return
+
+    when (val state = createDeckDialogState) {
+        is DeckPickerViewModel.CreateDeckDialogState.Visible -> {
+            CreateDeckDialog(
+                onDismissRequest = { viewModel.dismissCreateDeckDialog() },
+                onConfirm = { name -> viewModel.createDeck(name, state) },
+                dialogType = state.type,
+                title = stringResource(state.titleResId),
+                initialDeckName = state.initialName,
+                validateDeckName = { viewModel.validateDeckName(it, state) },
+            )
+        }
+
+        DeckPickerViewModel.CreateDeckDialogState.Hidden -> {}
     }
 
     showDeleteDeckConfirmation?.let { state ->
@@ -576,13 +551,12 @@ private fun DeckPickerMainContent(
         viewModel.updateDeckList()
         onPauseOrDispose {}
     }
-    val deckList by viewModel.flowOfDeckList.collectAsStateWithLifecycle(
-        initialValue = DeckPickerViewModel.FlattenedDeckList(emptyList(), false),
-    )
-    val isInInitialState by viewModel.flowOfDeckListInInitialState.collectAsStateWithLifecycle()
+    val deckListState by viewModel.deckListState.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     var searchQuery by remember { mutableStateOf("") }
+    // The ViewModel outlives the query. Without this, a leftover filter hides decks with no visible cause
+    LaunchedEffect(viewModel) { viewModel.updateDeckFilter(searchQuery) }
     var requestSearchFocus by remember { mutableStateOf(false) }
     val studyOptionsData by viewModel.studyOptionsData.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -635,14 +609,13 @@ private fun DeckPickerMainContent(
     val deckPickerDrawerState =
         DeckPickerDrawerState(
             fragmented = fragmented,
-            deckList = deckList,
+            deckListState = deckListState,
             isSyncing = isSyncing,
             searchQuery = searchQuery,
             studyOptionsData = studyOptionsData,
             requestSearchFocus = requestSearchFocus,
             snackbarHostState = snackbarHostState,
             syncState = syncState,
-            isInInitialState = isInInitialState,
             drawerState = drawerState,
         )
 
@@ -721,7 +694,7 @@ private fun DeckPickerScreenContent(
 ) {
     DeckPickerScreen(
         fragmented = state.fragmented,
-        decks = state.deckList.data,
+        deckListState = state.deckListState,
         isSyncing = state.isSyncing,
         onRefresh = actions.onSync,
         searchQuery = state.searchQuery,
@@ -763,7 +736,6 @@ private fun DeckPickerScreenContent(
         onSearchFocusRequested = actions.onSearchFocusRequested,
         snackbarHostState = state.snackbarHostState,
         syncState = state.syncState,
-        isInInitialState = state.isInInitialState,
     )
 }
 

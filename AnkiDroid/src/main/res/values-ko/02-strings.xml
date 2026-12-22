@@ -108,7 +108,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">마크다운으로 복사하기</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%2$d 중 %1$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">이름 바꾸기</string>
-    <string name="checks_action" maxLength="28">확인</string>
     <string name="unknown_type_field_warning">정답 입력: 알 수 없는 필드 %s</string>
     <string name="info_rate">Hirameki 평가하기</string>
     <string name="import_title">가져오는 중</string>
@@ -317,7 +316,6 @@
     <string name="check_media" maxLength="28">미디어 확인</string>
     <string name="confirm_map_cards_to_nothing">연결되지 않은 모든 카드는 삭제됩니다. 만약 노트에 남아있는 카드가 없다면 버려질 것입니다. 계속 진행할까요?</string>
     <string name="custom_study" maxLength="28">맞춤 학습</string>
-    <string name="empty_cards" maxLength="28">빈 카드</string>
     <string name="import_error_copy_to_cache">파일 캐시 실패 (저장 공간이 부족하기 때문일 수 있습니다)</string>
     <string name="menu__deck_options" maxLength="28">덱 옵션</string>
     <string name="menu_scroll_toolbar" comment="Checkbox stating whether note editor toolbar is scrollable or stacked. Checked: Scroll" maxLength="28">도구 모음 스크롤</string>

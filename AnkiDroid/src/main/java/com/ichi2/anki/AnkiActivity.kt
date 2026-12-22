@@ -6,7 +6,6 @@
 package com.ichi2.anki
 
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ClipData
@@ -14,7 +13,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.BitmapFactory
-import android.graphics.Color
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
@@ -40,8 +38,6 @@ import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent.COLOR_SCHEME_DARK
 import androidx.browser.customtabs.CustomTabsIntent.COLOR_SCHEME_LIGHT
 import androidx.browser.customtabs.CustomTabsIntent.COLOR_SCHEME_SYSTEM
-import androidx.core.app.NotificationCompat
-import androidx.core.app.PendingIntentCompat
 import androidx.core.app.ShareCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -61,7 +57,6 @@ import com.ichi2.anki.analytics.UsageAnalytics
 import com.ichi2.anki.android.input.ShortcutGroup
 import com.ichi2.anki.android.input.ShortcutGroupProvider
 import com.ichi2.anki.android.input.shortcut
-import com.ichi2.anki.common.annotations.LegacyNotifications
 import com.ichi2.anki.common.utils.android.isRobolectric
 import com.ichi2.anki.common.utils.annotation.KotlinCleanup
 import com.ichi2.anki.dialogs.AsyncDialogFragment
@@ -76,7 +71,6 @@ import com.ichi2.anki.dialogs.SimpleMessageDialog
 import com.ichi2.anki.libanki.Collection
 import com.ichi2.anki.preferences.sharedPrefs
 import com.ichi2.anki.receiver.SdCardReceiver
-import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.utils.ext.showDialogFragment
 import com.ichi2.anki.workarounds.AppLoadedFromBackupWorkaround.showedActivityFailedScreen
 import com.ichi2.async.CollectionLoader
@@ -238,7 +232,7 @@ open class AnkiActivity :
     /**
      * Maps from intent name action to function to run when this action is received by [broadcastReceiver].
      * By default, it handles [SdCardReceiver.MEDIA_EJECT], and shows/dismisses dialogs when an SD
-     * card is ejected/remounted (collection is saved beforehand by [SdCardReceiver])
+     * card is ejected/remounted (the collection is closed by [SdCardReceiver])
      */
     protected open val broadcastsActions =
         mapOf(
@@ -278,8 +272,6 @@ open class AnkiActivity :
      * */
     val getColUnsafe: Collection
         get() = CollectionManager.getColUnsafe()
-
-    fun colIsOpenUnsafe(): Boolean = CollectionManager.isOpenUnsafe()
 
     /**
      * Whether animations should not be displayed
@@ -413,19 +405,24 @@ open class AnkiActivity :
         }
     }
 
-    /** Method for loading the collection which is inherited by every [AnkiActivity]  */
+    /**
+     * Method for loading the collection which is inherited by every [AnkiActivity]
+     *
+     * [onCollectionLoaded] is called asynchronously, even if the collection is open: obtaining it
+     * waits for [CollectionManager]'s queue, which may be held by a sync. The activity may be shown
+     * and used before then.
+     */
     fun startLoadingCollection() {
         Timber.d("AnkiActivity.startLoadingCollection()")
-        if (colIsOpenUnsafe()) {
-            Timber.d("Synchronously calling onCollectionLoaded")
-            onCollectionLoaded(getColUnsafe)
-            return
-        }
-        // Open collection asynchronously if it hasn't already been opened
-        showProgressBar()
+        // don't flash the progress bar if the collection should be available immediately
+        if (!CollectionManager.isCollectionOpenFlow.value) showProgressBar()
         CollectionLoader.load(
             this,
         ) { col: Collection? ->
+            if (isFinishing) {
+                Timber.d("Activity finished before the collection was loaded")
+                return@load
+            }
             if (col != null) {
                 Timber.d("Asynchronously calling onCollectionLoaded")
                 onCollectionLoaded(col)
@@ -578,64 +575,6 @@ open class AnkiActivity :
         val newFragment: AsyncDialogFragment =
             SimpleMessageDialog.newInstance(title, message, reload)
         showAsyncDialogFragment(newFragment)
-    }
-
-    fun showSimpleNotification(
-        title: String,
-        message: String?,
-        channel: Channel,
-    ) {
-        // Use the title as the ticker unless the title is simply "AnkiDroid"
-        val ticker: String? =
-            if (title == resources.getString(R.string.app_name)) {
-                message
-            } else {
-                title
-            }
-        // Build basic notification
-        val builder =
-            NotificationCompat
-                .Builder(
-                    this,
-                    channel.id,
-                ).setSmallIcon(R.drawable.ic_star_notify)
-                .setContentTitle(title)
-                .setContentText(message)
-                .setColor(getColor(R.color.material_light_blue_500))
-                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setTicker(ticker)
-        configureLegacyNotificationSettings(builder)
-        // Creates an explicit intent for an Activity in your app
-        val resultIntent = Intent(this, DeckPicker::class.java)
-        resultIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        val resultPendingIntent =
-            PendingIntentCompat.getActivity(
-                this,
-                0,
-                resultIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT,
-                false,
-            )
-        builder.setContentIntent(resultPendingIntent)
-        val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        // mId allows you to update the notification later on.
-        notificationManager.notify(SIMPLE_NOTIFICATION_ID, builder.build())
-    }
-
-    @LegacyNotifications("Delete once review reminders are stable, these are configurable from OS settings")
-    private fun configureLegacyNotificationSettings(builder: NotificationCompat.Builder) {
-        if (!Prefs.newReviewRemindersEnabled) {
-            // Enable vibrate and blink if set in preferences
-            // In the new review reminders system, the user sets these by going to the OS settings themselves
-            val prefs = this.sharedPrefs()
-            if (prefs.getBoolean("widgetVibrate", false)) {
-                builder.setVibrate(longArrayOf(1000, 1000, 1000))
-            }
-            if (prefs.getBoolean("widgetBlink", false)) {
-                builder.setLights(Color.BLUE, 1000, 1000)
-            }
-        }
     }
 
     // Show dialogs to deal with database loading issues etc
@@ -944,7 +883,6 @@ open class AnkiActivity :
         /** Extra key to set the finish animation of an activity  */
         const val FINISH_ANIMATION_EXTRA = "finishAnimation"
 
-        private const val SIMPLE_NOTIFICATION_ID = 0
         private const val KEY_EXPORT_FILE_NAME = "key_export_file_name"
     }
 }

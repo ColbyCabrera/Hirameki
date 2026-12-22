@@ -80,6 +80,7 @@ import anki.decks.deckTreeNode
 import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.R
 import com.ichi2.anki.SyncIconState
+import com.ichi2.anki.deckpicker.DeckListState
 import com.ichi2.anki.deckpicker.DisplayDeckNode
 import com.ichi2.anki.libanki.sched.DeckNode
 import com.ichi2.anki.ui.compose.SnackbarPaddingBottom
@@ -203,15 +204,13 @@ private fun RenderDeck(
 /**
  * Displays the deck list area, including pull-to-refresh, loading, empty, and populated states.
  *
- * @param decks Flattened deck rows from the view model.
+ * @param deckListState Flattened deck rows from the view model, or why there are none.
  * @param deckRowActions Row callbacks forwarded into each rendered deck node.
- * @param isInInitialState `true` when the collection is still in the empty initial state,
- * `false` after a non-empty load, and `null` while the first load is unresolved.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DeckPickerContent(
-    decks: List<DisplayDeckNode>,
+    deckListState: DeckListState,
     onRefresh: () -> Unit,
     listState: LazyListState,
     deckRowActions: DeckRowActions,
@@ -219,7 +218,6 @@ fun DeckPickerContent(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     onAddDeck: () -> Unit,
     onAddSharedDeck: () -> Unit,
-    isInInitialState: Boolean?,
 ) {
     val state = rememberPullToRefreshState()
     val haptic = LocalHapticFeedback.current
@@ -244,6 +242,8 @@ fun DeckPickerContent(
             hapticTriggered = false
         }
     }
+
+    val decks = (deckListState as? DeckListState.Loaded)?.decks.orEmpty()
 
     // Rebuild the parent -> children lookup only when the flattened deck list changes.
     val (deckToChildrenMap, rootDecks) =
@@ -292,11 +292,7 @@ fun DeckPickerContent(
                 )
             },
         ) {
-            val isLoading = isInInitialState == null || (!isInInitialState && decks.isEmpty())
-            val isEmpty = !isLoading && isInInitialState
-            val hasDecks = !isLoading && !isEmpty
-
-            AnimatedVisibility(visible = isLoading) {
+            AnimatedVisibility(visible = deckListState is DeckListState.Loading) {
                 Box(
                     modifier =
                         Modifier
@@ -308,7 +304,7 @@ fun DeckPickerContent(
                 }
             }
 
-            AnimatedVisibility(visible = isEmpty) {
+            AnimatedVisibility(visible = deckListState is DeckListState.NewCollection) {
                 NoDecks(
                     onCreateDeck = onAddDeck,
                     onGetSharedDecks = onAddSharedDeck,
@@ -316,7 +312,7 @@ fun DeckPickerContent(
             }
 
             AnimatedVisibility(
-                visible = hasDecks,
+                visible = deckListState is DeckListState.Loaded,
                 enter =
                     fadeIn(motionScheme.slowEffectsSpec()) +
                         scaleIn(
@@ -564,7 +560,7 @@ fun MoreOptionsMenu(
 @Composable
 fun DeckPickerScreen(
     fragmented: Boolean,
-    decks: List<DisplayDeckNode>,
+    deckListState: DeckListState,
     isSyncing: Boolean,
     onRefresh: () -> Unit,
     searchQuery: String,
@@ -579,7 +575,6 @@ fun DeckPickerScreen(
     requestSearchFocus: Boolean,
     onSearchFocusRequested: () -> Unit,
     syncState: SyncIconState,
-    isInInitialState: Boolean?,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
@@ -635,13 +630,12 @@ fun DeckPickerScreen(
                 ) {
                     Box(modifier = Modifier.weight(1f)) {
                         DeckPickerContent(
-                            decks = decks,
+                            deckListState = deckListState,
                             onRefresh = onRefresh,
                             deckRowActions = deckRowActions,
                             listState = listState,
                             onAddDeck = fabActions.onAddDeck,
                             onAddSharedDeck = fabActions.onAddSharedDeck,
-                            isInInitialState = isInInitialState,
                         )
                     }
                     Box(modifier = Modifier.weight(1f)) {
@@ -655,14 +649,13 @@ fun DeckPickerScreen(
                 }
             } else {
                 DeckPickerContent(
-                    decks = decks,
+                    deckListState = deckListState,
                     onRefresh = onRefresh,
                     deckRowActions = deckRowActions,
                     listState = listState,
                     contentPadding = paddingValues,
                     onAddDeck = fabActions.onAddDeck,
                     onAddSharedDeck = fabActions.onAddSharedDeck,
-                    isInInitialState = isInInitialState,
                 )
             }
         }

@@ -39,10 +39,6 @@
     <string name="sync_log_uploading_message">স্থানীয় থেকে সম্পূর্ণ সিঙ্ক</string>
     <string name="sync_database_acknowledge">সংগ্রহ সিঙ্ক্রোনাইজ করা হয়</string>
     <string name="col_synced_media_in_background">সংগ্রহটি সিঙ্ক করা হয়েছে। পটভূমিতে মিডিয়া সিঙ্ক করা হচ্ছে।</string>
-    <string name="sync_corrupt_database">আপনার ডাটাবেস দূষিত হয়েছে. আবার সিঙ্ক করার চেষ্টা করার আগে দয়া করে এটি ঠিক করুন৷\n\nআপনার ডাটাবেস মেরামত সম্পর্কে তথ্যের জন্য %s দেখুন৷</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">স্থানীয়</string>
-    <string name="sync_sanity_remote">দূরবর্তী</string>
     <string name="one_way_sync_title" maxLength="41">ওয়ান ওয়ে সিঙ্ক</string>
     <string name="one_way_sync_confirmation">এক উপায় সিঙ্ক অনুরোধ করা হয়</string>
     <string name="full_sync_confirmation">অনুরোধ করা পরিবর্তনগুলির জন্য ডাটাবেসে একটি সম্পূর্ণ আপলোড প্রয়োজন হবে যখন আপনি পরবর্তীতে আপনার সংগ্রহটি সিঙ্ক্রোনাইজ করবেন৷ আপনি যদি এখনও এখানে সিঙ্ক করা হয়নি এমন অন্যান্য ডিভাইসে পর্যালোচনা বা অন্যান্য পরিবর্তনের অপেক্ষায় থাকেন, তাহলে সেগুলি হারিয়ে যাবে৷ চালিয়ে যেতে?</string>

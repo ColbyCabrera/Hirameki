@@ -39,10 +39,6 @@
     <string name="sync_log_uploading_message">Повна синхронізація з пристрою</string>
     <string name="sync_database_acknowledge">Збірка синхронізована</string>
     <string name="col_synced_media_in_background">Колекція синхронізована. Медіа синхронізуються у фоновому режимі.</string>
-    <string name="sync_corrupt_database">Ваша база даних пошкоджена. Будь ласка, виправте її перед спробою повторної синхронізації.\n\nДивіться %s для інформації про виправлення бази даних.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Локально</string>
-    <string name="sync_sanity_remote">Віддалено</string>
     <string name="one_way_sync_title" maxLength="41">Одностороння синхронізація</string>
     <string name="one_way_sync_confirmation">Обрано односторонню синхронізацію</string>
     <string name="full_sync_confirmation">Обрана зміна вимагає повного перезавантаження бази даних під час наступної синхронізації ваших колекцій. Якщо ви мали несинхронізовані зміни на інших пристроях, їх буде втрачено. Продовжити?</string>

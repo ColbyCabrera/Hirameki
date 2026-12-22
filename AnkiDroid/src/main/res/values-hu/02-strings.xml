@@ -91,7 +91,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Másolás Markdown formátumban</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d ennyiből %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Átnevezés</string>
-    <string name="checks_action" maxLength="28">Ellenőrzés</string>
     <string name="unknown_type_field_warning">Válaszadás: ismeretlen mező: %s</string>
     <string name="info_rate">Hirameki értékelése</string>
     <string name="import_title">Importálás</string>
@@ -262,7 +261,6 @@
     <string name="custom_study" maxLength="28">Egyéni tanulás</string>
     <string name="edit_occlusions">Kitakarások szerkesztése</string>
     <string name="edit_toolbar_item">Eszköztár Elem szerkesztés</string>
-    <string name="empty_cards" maxLength="28">Üres kártyák listája</string>
     <string name="format_font_size">Betűméret módosítása</string>
     <string name="format_insert_bold">Félkövér</string>
     <string name="format_insert_italic">Dőlt</string>

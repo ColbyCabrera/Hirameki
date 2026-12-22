@@ -26,7 +26,10 @@ object LibAnki {
 
     /**
      * The current collection.
+     *
+     * Volatile, as `CollectionManager.isOpenWithoutWaiting` reads this from any thread
      */
+    @Volatile
     @Deprecated("Only use this inside CollectionManagers", level = DeprecationLevel.WARNING)
     var collection: Collection? = null
 }

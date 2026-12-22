@@ -102,5 +102,4 @@
     <string name="check_db" maxLength="28">Danegehê kontrol bike</string>
     <string name="check_media" maxLength="28">پشکنینی ڕەنگاڵە</string>
     <string name="custom_study" maxLength="28">ڕاهێنانی زیادەگی</string>
-    <string name="empty_cards" maxLength="28">کارتە بەتاڵەکان</string>
 </resources>

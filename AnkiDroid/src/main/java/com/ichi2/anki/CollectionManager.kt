@@ -5,6 +5,7 @@
 package com.ichi2.anki
 
 import android.annotation.SuppressLint
+import androidx.annotation.AnyThread
 import androidx.annotation.VisibleForTesting
 import androidx.annotation.WorkerThread
 import anki.backend.backendError
@@ -85,10 +86,32 @@ object CollectionManager {
 
     private val testMutex = ReentrantLock()
 
+    private val queueDepth = ThreadLocal.withInitial { 0 }
+
     private var currentSyncCertificate: String = ""
 
     private val _isCollectionOpenFlow = MutableStateFlow(false)
     val isCollectionOpenFlow: StateFlow<Boolean> = _isCollectionOpenFlow.asStateFlow()
+
+    /**
+     * True while the current thread is executing inside [CollectionManager]'s serial queue.
+     * Used by off-queue network helpers to fail fast if accidentally invoked inside [withCol].
+     */
+    internal fun isOnQueueThread(): Boolean = (queueDepth.get() ?: 0) > 0
+
+    private inline fun <T> runInsideQueue(block: CollectionManager.() -> T): T {
+        val previousDepth = queueDepth.get() ?: 0
+        queueDepth.set(previousDepth + 1)
+        return try {
+            this@CollectionManager.block()
+        } finally {
+            if (previousDepth == 0) {
+                queueDepth.remove()
+            } else {
+                queueDepth.set(previousDepth)
+            }
+        }
+    }
 
     /**
      * Execute the provided block on a serial background queue, to ensure
@@ -118,11 +141,11 @@ object CollectionManager {
         if (isRobolectric) {
             // #16253 Robolectric Windows: `withContext(queue)` is insufficient for serial execution
             return testMutex.withLock {
-                this@CollectionManager.block()
+                runInsideQueue(block)
             }
         }
         return withContext(queue) {
-            this@CollectionManager.block()
+            runInsideQueue(block)
         }
     }
 
@@ -315,7 +338,7 @@ object CollectionManager {
     private fun <T> blockForQueue(block: CollectionManager.() -> T): T =
         if (isRobolectric) {
             testMutex.withLock {
-                block(this)
+                runInsideQueue(block)
             }
         } else {
             runBlocking {
@@ -393,6 +416,17 @@ object CollectionManager {
                 }
             }
         }
+
+    /**
+     * Like [isOpenUnsafe], but does not wait for the queue, so may be called on the main thread. If
+     * the queue is held, the collection may be about to open or close.
+     *
+     * Unlike [isCollectionOpenFlow], this is `false` if the collection was closed directly, and was
+     * not opened again: after a failed repair or [reopen].
+     */
+    @AnyThread
+    @SuppressLint("ThreadConstraint") // dbClosed only reads a reference
+    fun isOpenWithoutWaiting(): Boolean = emulatedOpenFailure == null && collection?.dbClosed == false
 
     /**
      Use [col] as collection in tests.

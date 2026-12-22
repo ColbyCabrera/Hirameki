@@ -137,7 +137,7 @@ class NoteTypeFieldEditor : AnkiActivity() {
     // ----------------------------------------------------------------------------
     override fun onCollectionLoaded(col: Collection) {
         super.onCollectionLoaded(col)
-        initialize()
+        initialize(col)
     }
 
     // ----------------------------------------------------------------------------
@@ -149,9 +149,9 @@ class NoteTypeFieldEditor : AnkiActivity() {
      * isn't followed by other type of work that access the data properties as it has the capability
      * to finish the activity.
      */
-    private fun initialize() {
+    private fun initialize(col: Collection = getColUnsafe) {
         val noteTypeID = intent.getLongExtra("noteTypeID", 0)
-        val collectionModel = getColUnsafe.notetypes.get(noteTypeID)
+        val collectionModel = col.notetypes.get(noteTypeID)
         if (collectionModel == null) {
             showThemedToast(this, R.string.field_editor_model_not_available, true)
             finish()
@@ -439,7 +439,8 @@ class NoteTypeFieldEditor : AnkiActivity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean =
         when (item.itemId) {
             R.id.action_add_new_model -> {
-                addFieldDialog()
+                // the menu is shown before the note type is loaded
+                if (notetypeBackup != null) addFieldDialog()
                 true
             }
             else -> super.onOptionsItemSelected(item)

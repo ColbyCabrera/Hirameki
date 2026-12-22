@@ -36,6 +36,7 @@ import com.ichi2.anki.RobolectricTest
 import com.ichi2.anki.browser.CardBrowserActionHandler
 import com.ichi2.anki.browser.CardBrowserViewModel
 import com.ichi2.anki.browser.SharedPreferencesLastDeckIdRepository
+import com.ichi2.anki.deckpicker.DeckListState
 import com.ichi2.anki.deckpicker.DeckPickerViewModel
 import com.ichi2.anki.navigation.CardBrowserScreen
 import com.ichi2.anki.navigation.CongratsScreen
@@ -60,6 +61,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import kotlin.test.assertIs
 import com.ichi2.anki.ui.compose.CongratsScreen as CongratsComposable
 
 @RunWith(AndroidJUnit4::class)
@@ -87,6 +89,18 @@ class DeckPickerNavHostTest : RobolectricTest() {
         }
     }
 
+    @Test
+    fun leftoverDeckFilterIsClearedAsTheSearchBarIsEmpty() {
+        addDeck("Deck")
+        val viewModel = DeckPickerViewModel()
+        viewModel.updateDeckFilter("no match")
+
+        setNavHostContent(viewModel = viewModel)
+        composeTestRule.waitForIdle()
+
+        assertTrue(assertIs<DeckListState.Loaded>(viewModel.deckListState.value).decks.isNotEmpty())
+    }
+
     private fun string(resId: Int): String = InstrumentationRegistry.getInstrumentation().targetContext.getString(resId)
 
     private fun railItem(label: String) = composeTestRule.onNode(hasText(label) and isSelectable())
@@ -112,6 +126,7 @@ class DeckPickerNavHostTest : RobolectricTest() {
         topLevelRoutes: Set<NavKey> = setOf(DeckPickerScreen),
         viewModel: DeckPickerViewModel = DeckPickerViewModel(),
         cardBrowserViewModel: CardBrowserViewModel = createMockBrowserViewModel(),
+        onCardBrowserRequested: () -> Unit = {},
         onLaunchIntent: (Intent) -> Unit = {},
         restorationTester: StateRestorationTester? = null,
     ): NavHostHarness {
@@ -132,19 +147,29 @@ class DeckPickerNavHostTest : RobolectricTest() {
                 DeckPickerNavHost(
                     navigator = navigator,
                     viewModel = viewModel,
-                    cardBrowserViewModel = cardBrowserViewModel,
-                    actionHandler = actionHandler,
+                    cardBrowserViewModel = {
+                        onCardBrowserRequested()
+                        cardBrowserViewModel
+                    },
+                    actionHandler = {
+                        onCardBrowserRequested()
+                        actionHandler
+                    },
                     fragmented = fragmented(),
                     onLaunchIntent = onLaunchIntent,
                     onAddNote = {},
                     onAddSharedDeck = {},
                     onAddFilteredDeck = {},
                     onShowDialogFragment = {},
-                    onInvalidateOptionsMenu = {},
-                    onLoginToAnkiWeb = {},
-                    onLocalNetworkPermissionRequest = {},
                     onImport = {},
                     onExport = {},
+                )
+                DeckPickerDialogs(
+                    viewModel = viewModel,
+                    canUseCollection = true,
+                    onLoginToAnkiWeb = {},
+                    onLocalNetworkPermissionRequest = {},
+                    onFinish = {},
                 )
             }
         }
@@ -389,6 +414,25 @@ class DeckPickerNavHostTest : RobolectricTest() {
         assertEquals(1, launchedIntents.size)
         railItem(settingsLabel).assertIsNotSelected()
         railItem(decksLabel).assertIsSelected()
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp")
+    fun tabletBrowserDependenciesAreOnlyRequestedOnceTheBrowserIsOpened() {
+        var requests = 0
+        val harness =
+            setNavHostContent(
+                fragmented = { true },
+                topLevelRoutes = setOf(DeckPickerScreen, CardBrowserScreen),
+                cardBrowserViewModel = createTabletBrowserViewModel(),
+                onCardBrowserRequested = { requests++ },
+            )
+        composeTestRule.waitForIdle()
+        assertEquals(0, requests)
+
+        composeTestRule.runOnIdle { harness.navigator.navigate(CardBrowserScreen) }
+        composeTestRule.waitForIdle()
+        assertTrue(requests > 0)
     }
 
     @Test

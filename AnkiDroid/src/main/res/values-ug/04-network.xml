@@ -39,10 +39,6 @@
     <string name="sync_log_uploading_message">يەرلىكتىن تولۇق قەدەمداشلاش</string>
     <string name="sync_database_acknowledge">توپلام قەدەمداشلاندى</string>
     <string name="col_synced_media_in_background">توپلام قەدەمداشلاندى. ۋاسىتە ئارقا سۇپىدا قەدەمداشلانغان.</string>
-    <string name="sync_corrupt_database">ساندانىڭىز بۇزۇلدى. قايتا قەدەمداشلاشتىن ئىلگىرى ئوڭشاڭ.\n\nساندانىڭىزنى ئوڭشاش ھەققىدىكى ئۇچۇرنى %s دىن كۆرۈڭ.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">يەرلىك</string>
-    <string name="sync_sanity_remote">يىراقتىكى</string>
     <string name="one_way_sync_title" maxLength="41">تاق يۆنىلىشلىك قەدەمداش</string>
     <string name="one_way_sync_confirmation">تاق يۆنىلىشلىك قەدەمداش زۆرۈر</string>
     <string name="full_sync_confirmation">ئىلتىماس قىلىنغان ئۆزگەرتىش كېيىنكى قەدەمدە توپلىمىڭىزنى قەدەمداشلىغاندا سانداننى تولۇق يۈكلەشنى تەلەپ قىلىدۇ. ئەگەر باشقا ئۈسكۈنىدە تېخى قەدەمداشلانمىغان كۈتۈۋاتقان تەكرارلاش ياكى باشقا ئۆزگىرىشلەر بولسا ، ئۇلار يوقاپ كېتىدۇ. داۋاملاشتۇرامدۇ؟</string>
