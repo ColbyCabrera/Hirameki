@@ -33,6 +33,7 @@ import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import net.ankiweb.rsdroid.Backend
@@ -50,6 +51,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @RunWith(AndroidJUnit4::class)
@@ -132,7 +134,9 @@ class SyncWorkerTest : RobolectricTest() {
         runBlocking {
             val work = async(Dispatchers.IO) { runCatching { worker().doWork() } }
             check(entered.await(10, TimeUnit.SECONDS)) { "sync did not start" }
-            advanceRobolectricLooperUntil { syncNotification != null }
+            // Not by advancing the looper: work queued there by app startup may wait for the collection,
+            // which the sync holds
+            withTimeout(5.seconds) { while (syncNotification == null) delay(10.milliseconds) }
             work.cancel()
             withTimeout(5.seconds) { work.join() }
             assertFailsWith<CancellationException> { work.await() }
