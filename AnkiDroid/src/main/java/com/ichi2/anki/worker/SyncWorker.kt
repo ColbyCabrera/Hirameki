@@ -33,6 +33,7 @@ import com.ichi2.anki.notifications.NotificationId
 import com.ichi2.anki.observability.ChangeManager.notifySubscribersAllValuesChanged
 import com.ichi2.anki.setLastSyncTimeToNow
 import com.ichi2.anki.settings.Prefs
+import com.ichi2.anki.shouldFetchMedia
 import com.ichi2.anki.utils.ext.trySetForeground
 import com.ichi2.utils.NetworkUtils
 import com.ichi2.utils.Permissions
@@ -106,7 +107,12 @@ class SyncWorker(
                     endpoint = it
                 }
             }
-        val shouldSyncMedia = inputData.getBoolean(SYNC_MEDIA_KEY, false)
+        val shouldSyncMedia =
+            if (inputData.keyValueMap.containsKey(SYNC_MEDIA_KEY)) {
+                inputData.getBoolean(SYNC_MEDIA_KEY, false)
+            } else {
+                shouldFetchMedia()
+            }
 
         val syncCompleted =
             try {
@@ -298,7 +304,7 @@ class SyncWorker(
         fun start(
             context: Context,
             syncAuth: SyncAuth,
-            syncMedia: Boolean,
+            syncMedia: Boolean? = null,
         ) {
             val networkType =
                 if (Prefs.allowSyncOnMeteredConnections) NetworkType.CONNECTED else NetworkType.UNMETERED
@@ -313,7 +319,7 @@ class SyncWorker(
                     .Builder()
                     .putString(HKEY_KEY, syncAuth.hkey)
                     .putString(ENDPOINT_KEY, syncAuth.endpoint)
-                    .putBoolean(SYNC_MEDIA_KEY, syncMedia)
+                    .apply { syncMedia?.let { putBoolean(SYNC_MEDIA_KEY, it) } }
                     .build()
 
             val request =

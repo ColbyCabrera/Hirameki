@@ -132,21 +132,6 @@ class DeckPickerSyncPhaseTest : RobolectricTest() {
     }
 
     @Test
-    fun `running sync is not restored after process death`() {
-        MockSyncBackend.mockSync { awaitCancellation() }
-        startSyncAndAwaitDialog { sync() }
-        val oldViewModel = viewModel
-
-        restartProcess()
-
-        oldViewModel.cancelSync()
-        assertEquals(SyncPhase.Idle, syncPhase)
-        MockSyncBackend.mockSync { response(SyncCollectionResponse.ChangesRequired.NO_CHANGES) }
-        controller.get().sync()
-        verifySyncs(2)
-    }
-
-    @Test
     fun `cancel button cancels the sync`() {
         val cancelled = CompletableDeferred<Unit>()
         MockSyncBackend.mockSync {

@@ -190,7 +190,7 @@ class IntentHandler : AbstractIntentHandler() {
                 )
             }
             auth == null -> showSyncErrorNotification(getString(R.string.youre_offline))
-            else -> SyncWorker.start(this, auth, shouldFetchMedia())
+            else -> SyncWorker.start(this, auth)
         }
     }
 

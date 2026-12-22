@@ -578,6 +578,22 @@ class SyncBackendTest : RobolectricTest() {
         }
 
     @Test
+    fun `failed full-sync reopen clears open collection state`() =
+        runBlocking {
+            val fullSync = MockFullSync()
+            every { fullSync.collection.close(any(), any()) } answers {
+                fullSync.closed++
+                every { fullSync.collection.dbClosed } returns true
+            }
+            every { fullSync.collection.reopen(afterFullSync = true, databaseBuilder = any()) } throws
+                BackendNetworkException(backendError { })
+
+            assertFailsWith<BackendNetworkException> { fullSync(upload = false) }
+
+            assertFalse(CollectionManager.isCollectionOpenFlow.value)
+        }
+
+    @Test
     fun `only a download makes a backup`() =
         runBlocking {
             val fullSync = MockFullSync()
