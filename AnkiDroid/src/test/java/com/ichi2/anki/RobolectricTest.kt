@@ -222,6 +222,7 @@ open class RobolectricTest :
             TimeManager.reset()
         }
         WorkManagerTestInitHelper.closeWorkDatabase()
+        SyncBackend.resetForTests()
         Dispatchers.resetMain()
         ioDispatcher = Dispatchers.IO
         runBlocking { CollectionManager.discardBackend() }

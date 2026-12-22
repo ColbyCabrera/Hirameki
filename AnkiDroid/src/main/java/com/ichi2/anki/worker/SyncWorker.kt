@@ -27,6 +27,7 @@ import com.ichi2.anki.CollectionManager
 import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.R
+import com.ichi2.anki.SyncBackend
 import com.ichi2.anki.cancelSync
 import com.ichi2.anki.notifications.NotificationId
 import com.ichi2.anki.setLastSyncTimeToNow
@@ -136,7 +137,9 @@ class SyncWorker(
         val response =
             try {
                 withCol {
-                    syncCollection(auth, syncMedia = false)
+                    SyncBackend.trackActiveSync {
+                        syncCollection(auth, syncMedia = false)
+                    }
                 }
             } finally {
                 Timber.d("Collection sync completed. Cancelling monitor...")

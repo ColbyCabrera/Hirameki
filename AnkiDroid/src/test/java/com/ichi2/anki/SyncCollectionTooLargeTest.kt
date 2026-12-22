@@ -46,7 +46,10 @@ class SyncCollectionTooLargeTest : RobolectricTest() {
 
     @Before
     fun setUpTooLargeTest() {
-        getPreferences().edit { putBoolean(IntroductionActivity.INTRODUCTION_SLIDES_SHOWN, true) }
+        getPreferences().edit {
+            putBoolean(IntroductionActivity.INTRODUCTION_SLIDES_SHOWN, true)
+            putBoolean(getResourceString(R.string.sync_status_badge_key), false)
+        }
         BackupManagerTestUtilities.setupSpaceForBackup(targetContext)
         targetContext.sharedPrefs().edit { putBoolean(BackupPromptDialog.BACKUP_PROMPT_DISABLED, true) }
         Prefs.hkey = "test-hkey"

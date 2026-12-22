@@ -279,6 +279,8 @@ open class DeckPicker :
 
     private var syncMediaProgressJob: Job? = null
 
+    private var autoSyncJob: Job? = null
+
     // flag keeping track of when the app has been paused
     var activityPaused = false
         private set
@@ -561,10 +563,9 @@ open class DeckPicker :
 
         fun onStartupResponse(response: StartupResponse) {
             Timber.d("onStartupResponse: %s", response)
+            viewModel.flowOfStartupResponse.value = null
             when (response) {
                 is StartupResponse.RequestPermissions -> {
-                    viewModel.flowOfStartupResponse.value =
-                        null // Prevent duplicate permission screen launches
                     permissionScreenLauncher.launch(
                         PermissionsActivity.getIntent(this, response.requiredPermissions),
                     )
@@ -1034,6 +1035,7 @@ open class DeckPicker :
         super.onResume()
         if (hasCollectionStoragePermissions()) {
             refreshState()
+            maybeAutoSyncOnResume()
         }
         message?.let { dialogHandler.sendStoredMessage(it) }
     }
@@ -1091,42 +1093,13 @@ open class DeckPicker :
         WidgetStatus.updateInBackground(this@DeckPicker)
     }
 
-    /**
-     * Performs a sync if the conditions are met, e.g. user is logged in, there are changes,
-     * and auto sync is enabled.
-     * @param runInBackground whether the sync should be performed in the background or not
-     * @return whether a sync was performed or not.
-     */
-    private suspend fun automaticSync(runInBackground: Boolean = false): Boolean {
-        /**
-         * @return whether there are collection changes to be sync.
-         *
-         * It DOES NOT include if there are media to be synced.
-         */
-        suspend fun areThereChangesToSync(): Boolean {
-            val auth = syncAuth() ?: return false
-            val status =
-                withContext(Dispatchers.IO) {
-                    CollectionManager.getBackend().syncStatus(auth)
-                }.required
+    private fun hasAutoSyncIntervalPassed(): Boolean {
+        val automaticSyncIntervalInMS = AUTOMATIC_SYNC_MINIMAL_INTERVAL_IN_MINUTES * 60 * 1000
+        val lastAttemptOrSuccess = maxOf(Prefs.lastSyncTime, viewModel.lastAutoSyncAttemptMs)
+        return TimeManager.time.intTimeMS() - lastAttemptOrSuccess > automaticSyncIntervalInMS
+    }
 
-            return when (status) {
-                SyncStatusResponse.Required.NO_CHANGES,
-                SyncStatusResponse.Required.UNRECOGNIZED,
-                null,
-                -> false
-
-                SyncStatusResponse.Required.FULL_SYNC,
-                SyncStatusResponse.Required.NORMAL_SYNC,
-                -> true
-            }
-        }
-
-        fun syncIntervalPassed(): Boolean {
-            val automaticSyncIntervalInMS = AUTOMATIC_SYNC_MINIMAL_INTERVAL_IN_MINUTES * 60 * 1000
-            return TimeManager.time.intTimeMS() - Prefs.lastSyncTime > automaticSyncIntervalInMS
-        }
-
+    private fun canAttemptAutoSync(runInBackground: Boolean): Boolean {
         val isBlockedByMeteredConnection =
             !Prefs.allowSyncOnMeteredConnections && isActiveNetworkMetered()
 
@@ -1135,39 +1108,115 @@ open class DeckPicker :
         val isBlockedByMissingLocalNetworkPermission =
             isLocalNetworkSyncBlocked(this, getEndpoint(), Prefs.isCustomSyncEnabled)
 
-        if (isWaitingForMeteredSyncConfirmation()) return false
+        if (viewModel.isSyncing.value || isWaitingForMeteredSyncConfirmation()) return false
 
-        when {
-            !Prefs.isAutoSyncEnabled -> Timber.d("autoSync: not enabled")
-            isBlockedByMeteredConnection -> Timber.d("autoSync: blocked by metered connection")
-            isBlockedByMissingLocalNetworkPermission -> Timber.d("autoSync: blocked by missing local network permission")
-            !NetworkUtils.isOnline -> Timber.d("autoSync: offline")
-            !runInBackground && !syncIntervalPassed() -> Timber.d("autoSync: interval not passed")
-            !isLoggedIn() -> Timber.d("autoSync: not logged in")
-            !areThereChangesToSync() -> {
-                if (isWaitingForMeteredSyncConfirmation()) return false
-                Timber.d("autoSync: no collection changes to sync. Syncing media if set")
-                if (shouldFetchMedia()) {
-                    val auth = syncAuth() ?: return false
-                    SyncMediaWorker.start(this, auth)
-                }
-                setLastSyncTimeToNow()
+        return when {
+            !Prefs.isAutoSyncEnabled -> {
+                Timber.d("autoSync: not enabled")
+                false
             }
-
-            else -> {
-                if (runInBackground) {
-                    if (isWaitingForMeteredSyncConfirmation()) return false
-                    Timber.i("autoSync: starting background")
-                    val auth = syncAuth() ?: return false
-                    SyncWorker.start(this, auth, shouldFetchMedia())
-                } else {
-                    Timber.i("autoSync: starting foreground")
-                    sync()
-                }
-                return true
+            isBlockedByMeteredConnection -> {
+                Timber.d("autoSync: blocked by metered connection")
+                false
             }
+            isBlockedByMissingLocalNetworkPermission -> {
+                Timber.d("autoSync: blocked by missing local network permission")
+                false
+            }
+            !NetworkUtils.isOnline -> {
+                Timber.d("autoSync: offline")
+                false
+            }
+            !runInBackground && !hasAutoSyncIntervalPassed() -> {
+                Timber.d("autoSync: interval not passed")
+                false
+            }
+            !isLoggedIn() -> {
+                Timber.d("autoSync: not logged in")
+                false
+            }
+            else -> true
         }
-        return false
+    }
+
+    private fun maybeAutoSyncOnResume() {
+        if (!viewModel.hasCompletedStartup) return
+        if (autoSyncJob?.isActive == true) return
+        if (!canAttemptAutoSync(runInBackground = false)) return
+        autoSyncJob = launchCatchingTask { automaticSync() }
+    }
+
+    /**
+     * Performs a sync if the conditions are met, e.g. user is logged in, there are changes,
+     * and auto sync is enabled.
+     * @param runInBackground whether the sync should be performed in the background or not
+     * @return whether a sync was performed or not.
+     */
+    private suspend fun automaticSync(runInBackground: Boolean = false): Boolean {
+        if (!canAttemptAutoSync(runInBackground)) return false
+
+        val auth = syncAuth() ?: return false
+        viewModel.lastAutoSyncAttemptMs = TimeManager.time.intTimeMS()
+
+        val statusResult =
+            SyncBackend.status(
+                auth = auth,
+                respectFailureBackoff = true,
+                dispatcher = Dispatchers.IO,
+            )
+
+        val hasChanges =
+            when (statusResult) {
+                is SyncStatusResult.Success -> {
+                    when (statusResult.response.required) {
+                        SyncStatusResponse.Required.NO_CHANGES,
+                        SyncStatusResponse.Required.UNRECOGNIZED,
+                        null,
+                        -> false
+
+                        SyncStatusResponse.Required.FULL_SYNC,
+                        SyncStatusResponse.Required.NORMAL_SYNC,
+                        -> true
+                    }
+                }
+
+                SyncStatusResult.SkippedSyncActive -> {
+                    Timber.d("autoSync: skipped while sync active")
+                    return false
+                }
+
+                SyncStatusResult.SkippedFailureBackoff -> {
+                    Timber.d("autoSync: skipped due to status failure backoff")
+                    return false
+                }
+
+                is SyncStatusResult.Failed -> {
+                    Timber.w(statusResult.error, "autoSync: failed to get sync status")
+                    return false
+                }
+            }
+
+        if (!hasChanges) {
+            if (viewModel.isSyncing.value || isWaitingForMeteredSyncConfirmation()) return false
+            Timber.d("autoSync: no collection changes to sync. Syncing media if set")
+            if (shouldFetchMedia()) {
+                val mediaAuth = syncAuth() ?: return false
+                SyncMediaWorker.start(this, mediaAuth)
+            }
+            setLastSyncTimeToNow()
+            return false
+        }
+
+        if (runInBackground) {
+            if (viewModel.isSyncing.value || isWaitingForMeteredSyncConfirmation()) return false
+            Timber.i("autoSync: starting background")
+            val bgAuth = syncAuth() ?: return false
+            SyncWorker.start(this, bgAuth, shouldFetchMedia())
+        } else {
+            Timber.i("autoSync: starting foreground")
+            sync()
+        }
+        return true
     }
 
     override fun onKeyUp(
@@ -1334,6 +1383,7 @@ open class DeckPicker :
      * Automatic sync
      */
     private fun onFinishedStartup() {
+        viewModel.hasCompletedStartup = true
         // Force a one-way sync if flag was set in upgrade path, asking the user to confirm if necessary
         if (recommendOneWaySync) {
             recommendOneWaySync = false
@@ -1357,11 +1407,12 @@ open class DeckPicker :
                 }
             }
         } else {
-            launchCatchingTask {
-                if (!automaticSync()) {
-                    BackupPromptDialog.showIfAvailable(this@DeckPicker)
+            autoSyncJob =
+                launchCatchingTask {
+                    if (!automaticSync()) {
+                        BackupPromptDialog.showIfAvailable(this@DeckPicker)
+                    }
                 }
-            }
         }
     }
 
@@ -1776,7 +1827,7 @@ open class DeckPicker :
     @VisibleForTesting(otherwise = VisibleForTesting.PACKAGE_PRIVATE)
     fun updateDeckList() {
         launchCatchingTask {
-            viewModel.updateDeckList()?.join()
+            viewModel.updateDeckList().join()
         }
     }
 

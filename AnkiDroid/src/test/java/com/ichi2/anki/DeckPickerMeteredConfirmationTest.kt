@@ -66,6 +66,7 @@ class DeckPickerMeteredConfirmationTest : RobolectricTest() {
         getPreferences().edit {
             putBoolean(IntroductionActivity.INTRODUCTION_SLIDES_SHOWN, true)
             putBoolean(getResourceString(R.string.custom_sync_server_enabled_key), false)
+            putBoolean(getResourceString(R.string.sync_status_badge_key), false)
             putString(getResourceString(R.string.sync_fetch_media_key), getResourceString(ShouldFetchMedia.ALWAYS.entryResId))
         }
         BackupManagerTestUtilities.setupSpaceForBackup(targetContext)
@@ -254,7 +255,6 @@ class DeckPickerMeteredConfirmationTest : RobolectricTest() {
     fun `confirmation opened during the automatic status query blocks media only completion`() {
         getPreferences().edit {
             putBoolean(getResourceString(R.string.automatic_sync_choice_key), true)
-            putBoolean(getResourceString(R.string.sync_status_badge_key), false)
             putString(getResourceString(R.string.sync_fetch_media_key), getResourceString(ShouldFetchMedia.NEVER.entryResId))
         }
         Prefs.lastSyncTime = 0
