@@ -140,7 +140,7 @@ class DatabaseErrorDialog : AsyncDialogFragment() {
                 // to the previous dialog
                 val options = ArrayList<String>(7)
                 val values = ArrayList<ErrorHandlingEntries>(7)
-                if (!requireAnkiActivity().colIsOpenUnsafe()) {
+                if (!CollectionManager.isOpenWithoutWaiting()) {
                     // retry
                     options.add(res.getString(R.string.backup_retry_opening))
                     values.add(ErrorHandlingEntries.RETRY)

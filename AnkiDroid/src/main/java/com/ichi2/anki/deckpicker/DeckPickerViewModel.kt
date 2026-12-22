@@ -1444,7 +1444,7 @@ class DeckPickerViewModel(
 
     private suspend fun fetchSyncIconState(): SyncIconState? {
         if (!Prefs.displaySyncStatus) return SyncIconState.Normal
-        val auth = syncAuth() ?: return SyncIconState.NotLoggedIn
+        val auth = withContext(ioDispatcher) { syncAuth() } ?: return SyncIconState.NotLoggedIn
         return when (val result = SyncBackend.status(auth, respectFailureBackoff = true, dispatcher = ioDispatcher)) {
             is SyncStatusResult.Success -> {
                 val output = result.response

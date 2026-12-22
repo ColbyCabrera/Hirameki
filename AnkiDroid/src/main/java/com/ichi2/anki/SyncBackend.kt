@@ -284,7 +284,8 @@ object SyncBackend {
             return SyncStatusResult.SkippedSyncActive
         }
 
-        val backend = CollectionManager.getBackend()
+        // CollectionManager.getBackend may wait on the queue: don't block the calling thread
+        val backend = withContext(dispatcher) { CollectionManager.getBackend() }
         val key = StatusKey(backend = backend, hkey = auth.hkey, endpoint = auth.endpoint)
         val accountKey = AccountKey(hkey = auth.hkey, endpoint = auth.endpoint)
         val requestAuth =

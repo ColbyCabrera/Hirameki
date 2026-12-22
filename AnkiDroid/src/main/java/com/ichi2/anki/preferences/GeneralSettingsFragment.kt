@@ -8,17 +8,21 @@ import androidx.core.os.LocaleListCompat
 import androidx.preference.ListPreference
 import androidx.preference.SwitchPreferenceCompat
 import anki.config.ConfigKey
+import com.ichi2.anki.AnkiDroidApp
 import com.ichi2.anki.CollectionManager
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.CrashReportService
 import com.ichi2.anki.R
 import com.ichi2.anki.contextmenu.AnkiCardContextMenu
 import com.ichi2.anki.contextmenu.CardBrowserContextMenu
+import com.ichi2.anki.ioDispatcher
 import com.ichi2.anki.launchCatchingTask
 import com.ichi2.utils.LanguageUtil
 import com.ichi2.utils.LanguageUtil.getStringByLocale
 import com.ichi2.utils.LanguageUtil.getSystemLocale
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class GeneralSettingsFragment : SettingsFragment() {
     override val preferenceResource: Int
@@ -84,19 +88,31 @@ class GeneralSettingsFragment : SettingsFragment() {
         requirePreference<ListPreference>(R.string.pref_language_key).apply {
             entries = arrayOf(getStringByLocale(R.string.language_system, systemLocale), *sortedLanguages.keys.toTypedArray())
             entryValues = arrayOf(LanguageUtil.SYSTEM_LANGUAGE_TAG, *sortedLanguages.values.toTypedArray())
-            setOnPreferenceChangeListener { selectedLanguage ->
-                LanguageUtil.setDefaultBackendLanguages(selectedLanguage)
-                runBlocking { CollectionManager.discardBackend() }
+            setOnPreferenceChangeListener { selectedLanguage -> applyLanguage(selectedLanguage) }
+        }
+    }
 
-                val localeCode =
-                    if (selectedLanguage != LanguageUtil.SYSTEM_LANGUAGE_TAG) {
-                        selectedLanguage
-                    } else {
-                        null
-                    }
-                val localeList = LocaleListCompat.forLanguageTags(localeCode)
-                AppCompatDelegate.setApplicationLocales(localeList)
-            }
+    companion object {
+        private var applyLanguageJob: Job? = null
+
+        /**
+         * Changes the language of the backend, then of the app.
+         *
+         * Discarding the backend waits for the collection, which may be in use. This does not use the
+         * scope of the fragment, as the preference is already saved: the change must be applied even
+         * if the screen is closed.
+         */
+        private fun applyLanguage(languageTag: String) {
+            LanguageUtil.setDefaultBackendLanguages(languageTag)
+            // only the last selected language should be applied
+            applyLanguageJob?.cancel()
+            applyLanguageJob =
+                AnkiDroidApp.applicationScope.launch {
+                    withContext(ioDispatcher) { CollectionManager.discardBackend() }
+                    // This recreates the activities, so the backend must already use the new language
+                    val localeCode = languageTag.takeIf { it != LanguageUtil.SYSTEM_LANGUAGE_TAG }
+                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(localeCode))
+                }
         }
     }
 }

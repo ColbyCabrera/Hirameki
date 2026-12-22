@@ -5,6 +5,7 @@
 package com.ichi2.anki
 
 import android.annotation.SuppressLint
+import androidx.annotation.AnyThread
 import androidx.annotation.VisibleForTesting
 import androidx.annotation.WorkerThread
 import anki.backend.backendError
@@ -415,6 +416,17 @@ object CollectionManager {
                 }
             }
         }
+
+    /**
+     * Like [isOpenUnsafe], but does not wait for the queue, so may be called on the main thread. If
+     * the queue is held, the collection may be about to open or close.
+     *
+     * Unlike [isCollectionOpenFlow], this is `false` if the collection was closed directly, and was
+     * not opened again: after a failed repair or [reopen].
+     */
+    @AnyThread
+    @SuppressLint("ThreadConstraint") // dbClosed only reads a reference
+    fun isOpenWithoutWaiting(): Boolean = emulatedOpenFailure == null && collection?.dbClosed == false
 
     /**
      Use [col] as collection in tests.

@@ -10,6 +10,7 @@ import com.ichi2.anki.CollectionManager
 import com.ichi2.anki.CrashReportService
 import com.ichi2.anki.ioDispatcher
 import com.ichi2.anki.libanki.Collection
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -29,16 +30,19 @@ object CollectionLoader {
                     // load collection
                     try {
                         Timber.d("CollectionLoader accessing collection")
-                        val col = CollectionManager.getColUnsafe()
+                        val col = CollectionManager.withCol { this }
                         Timber.i("CollectionLoader obtained collection")
                         col
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: RuntimeException) {
                         Timber.e(e, "loadInBackground - RuntimeException on opening collection")
                         CrashReportService.sendExceptionReport(e, "CollectionLoader.load")
                         null
                     }
                 }
-            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)) {
+            // the state is INITIALIZED until onCreate returns
+            if (lifecycleOwner.lifecycle.currentState != Lifecycle.State.DESTROYED) {
                 callback.execute(col)
             }
         }

@@ -1685,7 +1685,10 @@ class NoteEditorActivity :
         } else {
             kind = "edit"
             id =
-                requireNotNull(editorNote) { "editorNote is required when editing image occlusion" }.id
+                // after recreation, an image may be received before editorNote is loaded again
+                requireNotNull(editorNote ?: noteEditorViewModel.currentNote.value) {
+                    "editorNote is required when editing image occlusion"
+                }.id
         }
         val intent = ImageOcclusion.getIntent(this, kind, id, imagePath, deckId)
         requestIOEditorCloser.launch(intent)

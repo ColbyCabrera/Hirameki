@@ -20,12 +20,15 @@ import com.ichi2.anki.preferences.sharedPrefs
 import com.ichi2.anki.settings.Prefs
 import com.ichi2.testutils.BackupManagerTestUtilities
 import com.ichi2.utils.NetworkUtils
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.setMain
@@ -117,6 +120,35 @@ class DeckPickerResumeAnrTest : RobolectricTest() {
             releaseCol.countDown()
             holder.join(10_000)
             Dispatchers.setMain(UnconfinedTestDispatcher())
+        }
+    }
+
+    @Test
+    fun `refreshSyncState does not block the caller while applying the certificate`() {
+        val viewModel = DeckPickerViewModel()
+        ioDispatcher = Dispatchers.IO
+        val certificateRequested = CountDownLatch(1)
+        val releaseCertificate = CountDownLatch(1)
+        mockkObject(CollectionManager)
+        mockkObject(SyncBackend)
+        try {
+            every { CollectionManager.updateCustomCertificate(any()) } answers {
+                certificateRequested.countDown()
+                releaseCertificate.await(10, TimeUnit.SECONDS)
+            }
+            coEvery { SyncBackend.status(any(), any(), any()) } returns SyncStatusResult.SkippedSyncActive
+
+            // Unconfined: runs on this thread until it suspends
+            val refresh = CoroutineScope(Dispatchers.Unconfined).launch { viewModel.refreshSyncState() }
+            assertTrue(certificateRequested.await(10, TimeUnit.SECONDS))
+            assertTrue(refresh.isActive, "refreshSyncState() blocked the caller")
+
+            releaseCertificate.countDown()
+            runBlocking { refresh.join() }
+        } finally {
+            releaseCertificate.countDown()
+            unmockkObject(SyncBackend)
+            unmockkObject(CollectionManager)
         }
     }
 

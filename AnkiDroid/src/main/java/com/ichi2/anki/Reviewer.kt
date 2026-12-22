@@ -503,7 +503,8 @@ open class Reviewer :
 
     override fun onStop() {
         super.onStop()
-        if (!isFinishing && colIsOpenUnsafe()) {
+        // updating the widget would open a closed collection
+        if (!isFinishing && CollectionManager.isCollectionOpenFlow.value) {
             updateInBackground(this)
         }
     }
