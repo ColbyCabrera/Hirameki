@@ -95,7 +95,6 @@
     <!-- Profile that could not be opened -->
     <string name="check_db" maxLength="28">Analizatu datu-basea</string>
     <string name="custom_study" maxLength="28">Neurrira egindako ikasketa saioa</string>
-    <string name="empty_cards" maxLength="28">Txartel hutsak</string>
     <string name="steps_error">Hurratsak 0 baino handiagoak diren zenbakiak izan behar dira</string>
     <string name="steps_min_error">Gutxienez hurrats bat behar da</string>
 </resources>

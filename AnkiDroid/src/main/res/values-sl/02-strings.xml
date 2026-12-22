@@ -145,7 +145,6 @@
     <string name="check_media" maxLength="28">Preveri predstavnost</string>
     <string name="confirm_map_cards_to_nothing">Vse kartice, ki so preslikane v nič, bodo izbrisane. Če zapisek nima preostalih kartic, bo izgubljen. Ali res želite nadaljevati?</string>
     <string name="custom_study" maxLength="28">Učenje po meri</string>
-    <string name="empty_cards" maxLength="28">Prazne kartice</string>
     <string name="steps_error">Koraki morajo biti številke večje od 0</string>
     <string name="steps_min_error">Zahtevan je vsaj en korak</string>
     <string name="webview_crash_oom">Zmanjkalo je pomnilnika</string>

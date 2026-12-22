@@ -31,7 +31,6 @@ fun DeckPickerTabletCardBrowser(
     onAddFilteredDeck: () -> Unit,
     onAddNote: () -> Unit,
     onShowDialogFragment: (DialogFragment) -> Unit,
-    onInvalidateOptionsMenu: () -> Unit,
 ) {
     val allTagsState by cardBrowserViewModel.allTags.collectAsStateWithLifecycle()
     val selectedTags by cardBrowserViewModel.selectedTags.collectAsStateWithLifecycle()
@@ -93,7 +92,6 @@ fun DeckPickerTabletCardBrowser(
         FlagRenameDialog(
             onDismissRequest = {
                 showFlagRenameDialog = false
-                onInvalidateOptionsMenu()
             },
         )
     }

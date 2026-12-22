@@ -116,7 +116,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Капіяваць як Markdown</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d з %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Перайменаваць</string>
-    <string name="checks_action" maxLength="28">Праверыць</string>
     <string name="unknown_type_field_warning">Тып адказу: невядомае поле %s</string>
     <string name="info_rate">Ацаніць Hirameki</string>
     <string name="import_title">Імпартаванне</string>
@@ -326,7 +325,6 @@
     <string name="check_media" maxLength="28">Праверыць медыяфайлы</string>
     <string name="confirm_map_cards_to_nothing">Не супастаўленыя карткі будуць выдалены. Калі нататка не мае ніводнай карткі, то яна будзе згублена. Вы сапраўды хочаце працягнуць?</string>
     <string name="custom_study" maxLength="28">Індывідуальнае навучанне</string>
-    <string name="empty_cards" maxLength="28">Пустыя карткі</string>
     <string name="import_error_copy_to_cache">Не атрымалася кэшыраваць файл (магчыма, што скончылася месца ў сховішчы)</string>
     <string name="menu__deck_options" maxLength="28">Параметры калоды</string>
     <string name="menu_scroll_toolbar" comment="Checkbox stating whether note editor toolbar is scrollable or stacked. Checked: Scroll" maxLength="28">Панэль прагорткі</string>

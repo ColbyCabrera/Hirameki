@@ -97,7 +97,6 @@
     <string name="card_editor_preview_card" comment="Button offering to preview some card(s)" maxLength="28">𐍆𐌰𐌿𐍂𐌰𐍃𐌰𐌹𐍈𐌰𐌽</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d 𐍆𐍂𐌰𐌼 %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">𐌽𐌹𐌿𐌾𐌰𐍄𐌰 𐌽𐌰𐌼𐍉 𐌲𐌹𐌱𐌰𐌽</string>
-    <string name="checks_action" maxLength="28">𐌿𐍃𐍃𐍉𐌺𐌾𐌰𐌽</string>
     <string name="unknown_type_field_warning">𐌰𐌽𐌳𐌰𐌷𐌰𐍆𐍄 𐌼𐌴𐌻𐌾𐌰𐌽: 𐌿𐌽𐌺𐌿𐌽𐌸𐍃 𐍃𐍄𐌰𐌸𐍃 %s</string>
     <string name="import_title">𐌹𐌽𐌽𐌰𐍄𐌱𐌰𐌹𐍂𐌰𐌳𐌰</string>
     <string name="import_preparing_file">𐌼𐌰𐌽𐍅𐌾𐌰𐌳𐌰 𐍆𐌰𐌾𐌻 𐌳𐌿 𐌹𐌽𐌽𐌰𐍄𐌱𐌰𐌹𐍂𐌰𐌽&#8230;</string>
@@ -249,7 +248,6 @@
     <string name="custom_study" maxLength="28">𐌰𐌽𐌸𐌰𐍂𐌰 𐌻𐌰𐌹𐍃𐌴𐌹𐌽𐍃</string>
     <string name="deck_picker_group" comment="Label for the group of shortcuts related to the deck picker">𐌽𐌹𐌼𐌰𐌽𐌳𐍃 𐌺𐌰𐍂𐍄𐌰𐌷𐌿𐌶𐌳𐌹𐍃</string>
     <string name="edit_toolbar_item">𐍄𐍉𐌻𐌰-𐌰𐌽𐍃𐌹𐍃 𐍅𐌰𐌹𐌷𐍄 𐌹𐌽𐌼𐌰𐌹𐌳𐌾𐌰𐌽</string>
-    <string name="empty_cards" maxLength="28">𐌺𐌰𐍂𐍄𐍉𐍃 𐌻𐌰𐌿𐍃𐍉𐍃</string>
     <string name="format_font_size">𐌼𐌹𐌺𐌹𐌻𐌴𐌹𐌽 𐍆𐌰𐌿𐌽𐍄𐌹𐍃 𐌹𐌽𐌼𐌰𐌹𐌳𐌾𐌰𐌽</string>
     <string name="format_insert_bold">𐌷𐌹𐍅𐌹 𐌹𐍃𐍄 𐌱𐌰𐌻𐌸</string>
     <string name="format_insert_italic">𐌷𐌹𐍅𐌹 𐌹𐍃𐍄 𐌹𐍄𐌰𐌻𐌹𐍃𐌺</string>

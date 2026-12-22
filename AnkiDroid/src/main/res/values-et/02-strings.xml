@@ -91,7 +91,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Kopeeri Markdownina</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d/%2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Nimeta ümber</string>
-    <string name="checks_action" maxLength="28">Kontrolli</string>
     <string name="unknown_type_field_warning">Kirjuta vastus: tundmatu väli %s</string>
     <string name="info_rate">Hinda Hiramekii</string>
     <string name="import_title">Importimine</string>
@@ -249,6 +248,5 @@
     <!-- Profile that could not be opened -->
     <string name="check_db" maxLength="28">Kontrolli andmebaasi</string>
     <string name="custom_study" maxLength="28">Kohandatud õpe</string>
-    <string name="empty_cards" maxLength="28">Tühjenda kaarte</string>
     <string name="menu__deck_options" maxLength="28">Kaardipaki valikud</string>
 </resources>

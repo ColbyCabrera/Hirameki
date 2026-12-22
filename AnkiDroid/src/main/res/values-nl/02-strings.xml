@@ -107,7 +107,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Kopiëren als Markdown</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d van %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Naam wijzigen</string>
-    <string name="checks_action" maxLength="28">Controleren</string>
     <string name="unknown_type_field_warning">Type antwoord: onbekend veld %s</string>
     <string name="info_rate">Beoordeel Hirameki</string>
     <string name="import_title">Importeren</string>
@@ -312,7 +311,6 @@
     <string name="confirm_map_cards_to_nothing">De kaarten toegewezen aan niets zullen worden verwijderd. Als een memo resterende kaarten heeft, zullen zij verloren gaan. Weet u zeker dat u wilt doorgaan?</string>
     <string name="custom_study" maxLength="28">Aangepast studeren</string>
     <string name="edit_occlusions">Occlusies bewerken</string>
-    <string name="empty_cards" maxLength="28">Lege kaarten zoeken</string>
     <string name="import_error_copy_to_cache">Het cachen van het bestand is mislukt (mogelijk gebrek aan opslagruimte)</string>
     <string name="insert_heading">Kop invoegen</string>
     <string name="insert_mathjax">MathJax-vergelijking invoegen</string>

@@ -110,7 +110,6 @@
     <string name="check_media" maxLength="28">Проверете медиата</string>
     <string name="confirm_map_cards_to_nothing">Сите неодбележани картички да бидат избришани. Ако белешката нема преостанати картички, таа ќе биде изгубена. Дали сте сигурни дека сакате да продолжите?</string>
     <string name="custom_study" maxLength="28">Прилагодено студија</string>
-    <string name="empty_cards" maxLength="28">Празни картички</string>
     <string name="steps_error">Чекорите мора да бидат броеви поголеми од 0</string>
     <string name="steps_min_error">Најмалку еден чекор е потребен</string>
 </resources>

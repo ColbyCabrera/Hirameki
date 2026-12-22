@@ -89,7 +89,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Ievietot starpliktuvē kā Markdown</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d no %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Pārdēvēt</string>
-    <string name="checks_action" maxLength="28">Pārbaudīt</string>
     <string name="unknown_type_field_warning">Atbildes ievadīšana: nezināms lauks %s</string>
     <string name="info_rate">Novērtēt Hirameki</string>
     <string name="import_title">Ievieto</string>
@@ -283,7 +282,6 @@
     <string name="deck_picker_group" comment="Label for the group of shortcuts related to the deck picker">Kavu atlasītājs</string>
     <string name="edit_occlusions">Labot aizklājumus</string>
     <string name="edit_toolbar_item">Labot rīkjoslas vienumu</string>
-    <string name="empty_cards" maxLength="28">Tukšas kartītes</string>
     <string name="format_font_size">Mainīt burtu lielumu</string>
     <string name="format_insert_bold">Treknraksts</string>
     <string name="format_insert_italic">Slīpraksts</string>

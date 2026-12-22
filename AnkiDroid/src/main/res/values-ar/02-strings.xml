@@ -121,7 +121,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">نسخ كـ«Markdown»</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d من %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">إعادة تسمية</string>
-    <string name="checks_action" maxLength="28">تحقق</string>
     <string name="unknown_type_field_warning">إدخال الجواب: حقل مجهول %s</string>
     <string name="import_title">الاستيراد</string>
     <string name="import_preparing_file">يتم تجهيز المِلف للاستيراد&#8230;</string>
@@ -320,7 +319,6 @@
     <string name="check_media" maxLength="28">فحص الوسائط</string>
     <string name="confirm_map_cards_to_nothing">ستُحذف البطاقات غير المُوزعة. ستُحذف أي ملحوظة ليس لها بطاقات.  أواثق أنك ترغب بذلك؟</string>
     <string name="custom_study" maxLength="28">دراسة مخصصة</string>
-    <string name="empty_cards" maxLength="28">بطاقات فارغة</string>
     <string name="import_error_copy_to_cache">فشل تخزين الملف مؤقتًا (ربما بسبب نفاد مساحة التخزين)</string>
     <string name="menu__deck_options" maxLength="28">خيارات الرزمة</string>
     <string name="menu_scroll_toolbar" comment="Checkbox stating whether note editor toolbar is scrollable or stacked. Checked: Scroll" maxLength="28">تمرير شريط الأدوات</string>

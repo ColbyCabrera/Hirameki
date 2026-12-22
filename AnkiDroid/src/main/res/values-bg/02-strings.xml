@@ -94,7 +94,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Копирай като Markdown</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d от %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Преименуване</string>
-    <string name="checks_action" maxLength="28">Проверка</string>
     <string name="unknown_type_field_warning">Въведете отговор: неизвестно поле %s</string>
     <string name="info_rate">Оцени Hirameki</string>
     <string name="import_title">Внасяне</string>
@@ -226,7 +225,6 @@
     <string name="custom_study" maxLength="28">Допълнително учене</string>
     <string name="edit_occlusions">Редактиране на закривявания</string>
     <string name="edit_toolbar_item">Редактиране на елемент от лентата с инструменти</string>
-    <string name="empty_cards" maxLength="28">Празни карти</string>
     <string name="format_font_size">Промяна на размера на шрифта</string>
     <string name="format_insert_bold">Форматиране като Bold</string>
     <string name="format_insert_italic">Форматиране като Italic</string>

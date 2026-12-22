@@ -85,7 +85,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">مارک ڈاؤن کے بطور کاپی کریں</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">%1$d میں سے %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">نام تبدیل کریں</string>
-    <string name="checks_action" maxLength="28">چیک کریں</string>
     <string name="unknown_type_field_warning">جواب ٹائپ کریں۔:نامعلوم جگہ %s</string>
     <string name="info_rate">Hirameki کی درجہ بندی کریں</string>
     <string name="import_title">درآمد</string>
@@ -266,7 +265,6 @@
     <string name="deck_picker_group" comment="Label for the group of shortcuts related to the deck picker">ڈیک چننے والا</string>
     <string name="edit_occlusions">مواقع میں ترمیم کریں</string>
     <string name="edit_toolbar_item">ٹول بار آئٹم میں ترمیم کریں۔</string>
-    <string name="empty_cards" maxLength="28">خالی کارڈز</string>
     <string name="format_font_size">فونٹ کا سائز تبدیل کریں۔</string>
     <string name="format_insert_bold">بولڈ کے طور پر فارمیٹ کریں۔</string>
     <string name="format_insert_italic">اٹالک کے طور پر فارمیٹ کریں۔</string>

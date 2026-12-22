@@ -107,7 +107,6 @@
     <string name="check_media" maxLength="28">Suriin ang media</string>
     <string name="confirm_map_cards_to_nothing">Ang anumang mga baraha na hindi naka-map ay tatanggalin. Kung ang isang paalala ay walang natitirang mga baraha, mawawala ito. Sigurado ka bang gusto mong magpatuloy?</string>
     <string name="custom_study" maxLength="28">Pasadyang pag-aaral</string>
-    <string name="empty_cards" maxLength="28">Tangalin ang mga baraha</string>
     <string name="steps_error">Ang mga hakbang ay dapat may mga numero na mas malaki sa 0</string>
     <string name="steps_min_error">Kinakailangan ang hindi bababa sa isang hakbang</string>
 </resources>

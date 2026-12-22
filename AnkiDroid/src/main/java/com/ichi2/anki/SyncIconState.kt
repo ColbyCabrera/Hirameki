@@ -9,7 +9,7 @@ package com.ichi2.anki
  *
  * This is used to show a badge when the collection is "dirty" (i.e. has [PendingChanges]).
  *
- * @see DeckPicker.updateSyncIconFromState
+ * @see com.ichi2.anki.ui.compose.components.SyncIcon
  * @see com.ichi2.anki.deckpicker.DeckPickerViewModel.fetchSyncIconState
  */
 enum class SyncIconState {

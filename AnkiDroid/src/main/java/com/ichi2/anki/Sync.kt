@@ -24,14 +24,11 @@ import com.ichi2.anki.settings.enums.ShouldFetchMedia
 import com.ichi2.anki.worker.SyncMediaWorker
 import com.ichi2.preferences.VersatileTextWithASwitchPreference
 import com.ichi2.utils.NetworkUtils
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import net.ankiweb.rsdroid.Backend
-import net.ankiweb.rsdroid.exceptions.BackendInterruptedException
 import net.ankiweb.rsdroid.exceptions.BackendNetworkException
 import net.ankiweb.rsdroid.exceptions.BackendSyncException
 import timber.log.Timber
@@ -400,41 +397,6 @@ fun shouldFetchMedia(): Boolean {
     val shouldFetchMedia = Prefs.shouldFetchMedia
     return shouldFetchMedia == ShouldFetchMedia.ALWAYS ||
         (shouldFetchMedia == ShouldFetchMedia.ONLY_UNMETERED && !NetworkUtils.isActiveNetworkMetered())
-}
-
-suspend fun monitorMediaSync(deckPicker: DeckPicker) {
-    val backend = CollectionManager.getBackend()
-    val viewModel = deckPicker.viewModel
-
-    viewModel.showSyncDialog(TR.syncMediaLogTitle(), "") {
-        cancelMediaSync(backend)
-    }
-
-    suspend fun showMessage(msg: String) = viewModel.showSnackbar(msg)
-
-    withContext(Dispatchers.IO) {
-        try {
-            while (isActive) {
-                // this will throw if the sync exited with an error
-                val resp = backend.mediaSyncStatus()
-                if (!resp.active) {
-                    break
-                }
-                val text = resp.progress.run { "$added\n$removed\n$checked" }
-                viewModel.updateSyncDialog(text)
-                delay(100.milliseconds)
-            }
-            showMessage(TR.syncMediaComplete())
-        } catch (_: BackendInterruptedException) {
-            showMessage(TR.syncMediaAborted())
-        } catch (_: CancellationException) {
-            // do nothing
-        } catch (_: Exception) {
-            showMessage(TR.syncMediaFailed())
-        } finally {
-            viewModel.hideSyncDialog()
-        }
-    }
 }
 
 /**

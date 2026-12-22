@@ -215,7 +215,6 @@ fun DeckPickerNavHost(
     onAddSharedDeck: () -> Unit,
     onAddFilteredDeck: () -> Unit,
     onShowDialogFragment: (DialogFragment) -> Unit,
-    onInvalidateOptionsMenu: () -> Unit,
     onLoginToAnkiWeb: () -> Unit,
     onLocalNetworkPermissionRequest: (ConflictResolution?) -> Unit,
     onImport: () -> Unit,
@@ -239,7 +238,6 @@ fun DeckPickerNavHost(
     val currentOnAddSharedDeck by rememberUpdatedState(onAddSharedDeck)
     val currentOnAddFilteredDeck by rememberUpdatedState(onAddFilteredDeck)
     val currentOnShowDialogFragment by rememberUpdatedState(onShowDialogFragment)
-    val currentOnInvalidateOptionsMenu by rememberUpdatedState(onInvalidateOptionsMenu)
     val currentOnImport by rememberUpdatedState(onImport)
     val currentOnExport by rememberUpdatedState(onExport)
 
@@ -353,7 +351,6 @@ fun DeckPickerNavHost(
                     onAddFilteredDeck = currentOnAddFilteredDeck,
                     onAddNote = currentOnAddNote,
                     onShowDialogFragment = currentOnShowDialogFragment,
-                    onInvalidateOptionsMenu = currentOnInvalidateOptionsMenu,
                 )
             }
 

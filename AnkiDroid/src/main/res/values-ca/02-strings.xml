@@ -92,7 +92,6 @@
     <string name="copy_as_markdown" comment="Copies text to the clipboard as Markdown" maxLength="28">Copia com a Markdown</string>
     <string name="preview_progress_bar_text" comment="What card we are on out of how many in card previewer progress bar">Targeta %1$d de %2$d</string>
     <string name="rename" comment="Confirm that the renaming action should be processed." maxLength="28">Canvia el nom</string>
-    <string name="checks_action" maxLength="28">Comprova</string>
     <string name="unknown_type_field_warning">Tipus de resposta: camp desconegut %s</string>
     <string name="info_rate">Valoreu l\'Hirameki</string>
     <string name="import_title">S\'està important</string>
@@ -242,7 +241,6 @@
     <string name="confirm_map_cards_to_nothing">S\'esborrarà qualsevol carta assignada a res. Si una anotació té cap carta restant, serà perduda. Esteu segur que voleu continuar?</string>
     <string name="custom_study" maxLength="28">Estudi a mida</string>
     <string name="edit_toolbar_item">Element de la barra d\'eines</string>
-    <string name="empty_cards" maxLength="28">Targetes buides</string>
     <string name="format_font_size">Canvia la mida de la lletra</string>
     <string name="format_insert_bold">Formata com negreta</string>
     <string name="format_insert_italic">Formata com itàlica</string>

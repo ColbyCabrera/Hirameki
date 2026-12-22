@@ -25,8 +25,6 @@ import android.graphics.PixelFormat
 import android.os.Bundle
 import android.text.util.Linkify
 import android.view.KeyEvent
-import android.view.Menu
-import android.view.MenuItem
 import android.widget.TextView
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -43,23 +41,16 @@ import androidx.core.app.ActivityCompat.OnRequestPermissionsResultCallback
 import androidx.core.content.edit
 import androidx.core.util.component1
 import androidx.core.util.component2
-import androidx.core.view.MenuItemCompat
 import androidx.core.view.OnReceiveContentListener
 import androidx.core.view.ViewCompat
-import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
 import anki.collection.OpChanges
 import anki.sync.SyncStatusResponse
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.CollectionManager.withCol
-import com.ichi2.anki.CollectionManager.withOpenColOrNull
 import com.ichi2.anki.InitialActivity.StartupFailure
 import com.ichi2.anki.InitialActivity.StartupFailure.DBError
 import com.ichi2.anki.InitialActivity.StartupFailure.DatabaseLocked
@@ -105,8 +96,6 @@ import com.ichi2.anki.introduction.hasCollectionStoragePermissions
 import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.libanki.exception.ConfirmModSchemaException
 import com.ichi2.anki.libanki.sched.DeckNode
-import com.ichi2.anki.libanki.undoAvailable
-import com.ichi2.anki.libanki.undoLabel
 import com.ichi2.anki.mediacheck.MediaCheckFragment
 import com.ichi2.anki.navigation.CardBrowserScreen
 import com.ichi2.anki.navigation.DeckPickerScreen
@@ -131,9 +120,7 @@ import com.ichi2.anki.utils.ext.setFragmentResultListener
 import com.ichi2.anki.utils.ext.showDialogFragment
 import com.ichi2.anki.worker.SyncMediaWorker
 import com.ichi2.anki.worker.SyncWorker
-import com.ichi2.anki.worker.UniqueWorkNames
 import com.ichi2.compat.CompatHelper.Companion.getSerializableCompat
-import com.ichi2.ui.BadgeDrawableBuilder
 import com.ichi2.utils.ClipboardUtil.IMPORT_MIME_TYPES
 import com.ichi2.utils.ImportUtils
 import com.ichi2.utils.NetworkUtils
@@ -151,7 +138,6 @@ import com.ichi2.utils.title
 import com.ichi2.widget.WidgetStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -177,7 +163,7 @@ import com.ichi2.utils.dp as viewDp
  *   * Filtering decks (if more than 10)
  * * Controlling syncs
  *   * A user may pull down on the 'tree view' to sync
- *   * A [button][updateSyncIconFromState] which relies on [SyncIconState] to display whether a sync is needed
+ *   * A sync button which relies on [SyncIconState] to display whether a sync is needed
  *   * Blocks the UI and displays sync progress when syncing
  * * Displaying 'General' AnkiDroid options: backups, import, 'check media' etc...
  *   * General handler for error/global dialogs (search for 'as DeckPicker')
@@ -281,17 +267,11 @@ open class DeckPicker :
     // flag asking user to do a full sync which is used in upgrade path
     private var recommendOneWaySync = false
 
-    private var syncMediaProgressJob: Job? = null
-
     private var autoSyncJob: Job? = null
 
     // flag keeping track of when the app has been paused
     var activityPaused = false
         private set
-
-    /** See [OptionsMenuState]. */
-    @VisibleForTesting
-    var optionsMenuState: OptionsMenuState? = null
 
     @VisibleForTesting
     val dueTree: DeckNode?
@@ -384,10 +364,6 @@ open class DeckPicker :
             callback(result)
         }
     }
-
-    // stored for testing purposes
-    @VisibleForTesting
-    var createMenuJob: Job? = null
 
     init {
         ChangeManager.subscribe(this)
@@ -506,7 +482,6 @@ open class DeckPicker :
                     onAddSharedDeck = { openAnkiWebSharedDecks() },
                     onAddFilteredDeck = { viewModel.showCreateFilteredDeckDialog() },
                     onShowDialogFragment = { it.show(supportFragmentManager, null) },
-                    onInvalidateOptionsMenu = { invalidateOptionsMenu() },
                     onLoginToAnkiWeb = { loginToSyncServer() },
                     onLocalNetworkPermissionRequest = { conflict ->
                         pendingSyncConflict = conflict
@@ -539,19 +514,6 @@ open class DeckPicker :
                     onBackPressedDispatcher.onBackPressed()
                 },
             ).showDialog()
-        }
-
-        fun onUndoUpdated(a: Unit) {
-            launchCatchingTask {
-                withOpenColOrNull {
-                    optionsMenuState =
-                        optionsMenuState?.copy(
-                            undoLabel = undoLabel(),
-                            undoAvailable = undoAvailable(),
-                        )
-                }
-                invalidateOptionsMenu()
-            }
         }
 
         fun onCardsDueChanged(dueCount: Int?) {
@@ -608,7 +570,6 @@ open class DeckPicker :
 
         viewModel.flowOfDestination.launchCollectionInLifecycleScope(::onDestinationChanged)
         viewModel.flowOfPromptUserToUpdateScheduler.launchCollectionInLifecycleScope(::onPromptUserToUpdateScheduler)
-        viewModel.flowOfUndoUpdated.launchCollectionInLifecycleScope(::onUndoUpdated)
         viewModel.flowOfCardsDue.launchCollectionInLifecycleScope(::onCardsDueChanged)
         viewModel.flowOfDeckList.launchCollectionInLifecycleScope(::onDeckListChanged)
         viewModel.flowOfDecksReloaded.launchCollectionInLifecycleScope(::onDecksReloaded)
@@ -748,254 +709,6 @@ open class DeckPicker :
         requestPathUpdateLauncher.launch(PreferencesActivity.getIntent(this, AdvancedSettingsFragment::class))
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        Timber.d("onCreateOptionsMenu()")
-        // TODO: Refactor menu handling logic to the activity
-        // The menus for the fragmented view should be the responsibility of the activity.
-        // This would mean extracting the menu logic out of the fragments, extending it to the full width of the activity,
-        // and having the activity be responsible for it. This change should reduce complexity.
-        // We should have two menu files for the DeckPicker (fragmented/non), and one for the Options (non-fragmented)
-        menuInflater.inflate(R.menu.deck_picker, menu)
-        // Search is handled in Compose now
-        menu.findItem(R.id.deck_picker_action_filter)?.isVisible = false
-
-        menu.findItem(R.id.action_export_collection)?.title = TR.actionsExport()
-        setupMediaSyncMenuItem(menu)
-        // redraw menu synchronously to avoid flicker
-        updateMenuFromState(menu)
-        // ...then launch a task to possibly update the visible icons.
-        // Store the job so that tests can easily await it. In the future
-        // this may be better done by injecting a custom test scheduler
-        // into CollectionManager, and awaiting that.
-        createMenuJob =
-            launchCatchingTask {
-                updateMenuState()
-                updateDeckRelatedMenuItems(menu)
-                if (!fragmented) {
-                    updateMenuFromState(menu)
-                }
-            }
-        return super.onCreateOptionsMenu(menu)
-    }
-
-    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        menu.findItem(R.id.action_custom_study)?.setShowAsAction(
-            if (fragmented) MenuItem.SHOW_AS_ACTION_ALWAYS else MenuItem.SHOW_AS_ACTION_NEVER,
-        )
-        return super.onPrepareOptionsMenu(menu)
-    }
-
-    fun setupMediaSyncMenuItem(menu: Menu) {
-        // shouldn't be necessary, but `invalidateOptionsMenu()` is called way more than necessary
-        syncMediaProgressJob?.cancel()
-
-        val syncItem = menu.findItem(R.id.action_sync)
-        val progressIndicator =
-            syncItem.actionView?.findViewById<LinearProgressIndicator>(R.id.progress_indicator)
-
-        val workManager = WorkManager.getInstance(this)
-        val flow = workManager.getWorkInfosForUniqueWorkFlow(UniqueWorkNames.SYNC_MEDIA)
-
-        syncMediaProgressJob =
-            lifecycleScope.launch {
-                flow.flowWithLifecycle(lifecycle).collectLatest {
-                    val workInfo = it.lastOrNull()
-                    if (workInfo?.state == WorkInfo.State.RUNNING && progressIndicator?.isVisible == false) {
-                        Timber.i("DeckPicker: Showing media sync progress indicator")
-                        progressIndicator.isVisible = true
-                    } else if (progressIndicator?.isVisible == true) {
-                        Timber.i("DeckPicker: Hiding media sync progress indicator")
-                        progressIndicator.isVisible = false
-                    }
-                }
-            }
-    }
-
-    fun updateMenuFromState(menu: Menu) {
-        optionsMenuState?.run {
-            updateUndoLabelFromState(menu.findItem(R.id.action_undo), undoLabel, undoAvailable)
-            updateSyncIconFromState(menu.findItem(R.id.action_sync), this)
-        }
-        updateDeckRelatedMenuItems(menu)
-    }
-
-    /**
-     * Shows/hides deck related menu items based on the collection being empty or not.
-     */
-    private fun updateDeckRelatedMenuItems(menu: Menu) {
-        optionsMenuState?.run {
-            menu.findItem(R.id.action_deck_rename)?.isVisible = !isColEmpty
-            menu.findItem(R.id.action_deck_delete)?.isVisible = !isColEmpty
-            // added to the menu by StudyOptionsFragment
-            menu.findItem(R.id.action_deck_or_study_options)?.isVisible = !isColEmpty
-        }
-    }
-
-    private fun updateUndoLabelFromState(
-        menuItem: MenuItem,
-        undoLabel: String?,
-        undoAvailable: Boolean,
-    ) {
-        menuItem.run {
-            if (undoLabel != null && undoAvailable) {
-                isVisible = true
-                title = undoLabel
-            } else {
-                isVisible = false
-            }
-        }
-    }
-
-    /**
-     * Update the sync icon in the toolbar to reflect the current sync status.
-     *
-     * This is what shows the badge when the collection is "dirty" (i.e. has [SyncIconState.PendingChanges]).
-     * @param menuItem The menu item to update.
-     * @param state The current options menu state, which contains the sync icon state.
-     */
-    private fun updateSyncIconFromState(
-        menuItem: MenuItem,
-        state: OptionsMenuState,
-    ) {
-        val provider = MenuItemCompat.getActionProvider(menuItem) as? SyncActionProvider ?: return
-        val tooltipText =
-            when (state.syncIcon) {
-                SyncIconState.Normal,
-                SyncIconState.PendingChanges,
-                -> R.string.button_sync
-
-                SyncIconState.OneWay -> R.string.sync_menu_title_one_way_sync
-                SyncIconState.NotLoggedIn -> R.string.sync_menu_title_no_account
-            }
-        provider.setTooltipText(getString(tooltipText))
-        provider.setContentDescription(getString(tooltipText))
-        when (state.syncIcon) {
-            SyncIconState.Normal -> {
-                BadgeDrawableBuilder.removeBadge(provider)
-            }
-
-            SyncIconState.PendingChanges -> {
-                BadgeDrawableBuilder(this)
-                    .withColor(getColor(R.color.badge_warning))
-                    .replaceBadge(provider)
-            }
-
-            SyncIconState.OneWay, SyncIconState.NotLoggedIn -> {
-                BadgeDrawableBuilder(this)
-                    .withText('!')
-                    .withColor(getColor(R.color.badge_error))
-                    .replaceBadge(provider)
-            }
-        }
-    }
-
-    @VisibleForTesting
-    suspend fun updateMenuState() {
-        optionsMenuState =
-            withOpenColOrNull {
-                OptionsMenuState(
-                    undoLabel = undoLabel(),
-                    syncIcon = viewModel.syncState.value,
-                    undoAvailable = undoAvailable(),
-                    // Besides checking for cards being available also consider if we have empty decks
-                    isColEmpty = isEmpty && decks.count() == 1,
-                )
-            }
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        if (super.onOptionsItemSelected(item)) {
-            return true
-        }
-        when (item.itemId) {
-            R.id.action_undo -> {
-                Timber.i("DeckPicker:: Undo button pressed")
-                undo()
-                return true
-            }
-
-            R.id.deck_picker_action_filter -> {
-                Timber.i("DeckPicker:: Search button pressed")
-                return true
-            }
-
-            R.id.action_sync -> {
-                Timber.i("DeckPicker:: Sync button pressed")
-                val actionProvider = MenuItemCompat.getActionProvider(item) as? SyncActionProvider
-                if (actionProvider?.isProgressShown == true) {
-                    launchCatchingTask {
-                        monitorMediaSync(this@DeckPicker)
-                    }
-                } else {
-                    sync()
-                }
-                return true
-            }
-
-            R.id.action_import -> {
-                Timber.i("DeckPicker:: Import button pressed")
-                showImportDialog()
-                return true
-            }
-
-            R.id.action_check_database -> {
-                Timber.i("DeckPicker:: Check database button pressed")
-                showDatabaseErrorDialog(DatabaseErrorDialogType.DIALOG_CONFIRM_DATABASE_CHECK)
-                return true
-            }
-
-            R.id.action_check_media -> {
-                Timber.i("DeckPicker:: Check media button pressed")
-                showMediaCheckDialog()
-                return true
-            }
-
-            R.id.action_empty_cards -> {
-                Timber.i("DeckPicker:: Empty cards button pressed")
-                EmptyCardsDialogFragment().show(
-                    supportFragmentManager,
-                    EmptyCardsDialogFragment.TAG,
-                )
-                return true
-            }
-
-            R.id.action_model_browser_open -> {
-                Timber.i("DeckPicker:: Model browser button pressed")
-                viewModel.openManageNoteTypes()
-                return true
-            }
-
-            R.id.action_restore_backup -> {
-                Timber.i("DeckPicker:: Restore from backup button pressed")
-                showDatabaseErrorDialog(DatabaseErrorDialogType.DIALOG_CONFIRM_RESTORE_BACKUP)
-                return true
-            }
-
-            R.id.action_deck_rename -> {
-                launchCatchingTask {
-                    val targetDeckId = withCol { decks.selected() }
-                    renameDeckDialog(targetDeckId)
-                }
-                return true
-            }
-
-            R.id.action_deck_delete -> {
-                launchCatchingTask {
-                    viewModel.deleteSelectedDeck().join()
-                }
-                return true
-            }
-
-            R.id.action_export_collection -> {
-                Timber.i("DeckPicker:: Export menu item selected")
-                ExportDialogFragment.newInstance().show(supportFragmentManager, "exportDialog")
-                return true
-            }
-
-            else -> return super.onOptionsItemSelected(item)
-        }
-    }
-
     private fun showMediaCheckDialog() {
         Timber.i("showing media check dialog")
         MaterialAlertDialogBuilder(this).show {
@@ -1059,8 +772,6 @@ open class DeckPicker :
         } else {
             updateDeckList()
         }
-        // Update sync status (if we've come back from a screen)
-        invalidateOptionsMenu()
     }
 
     public override fun onSaveInstanceState(outState: Bundle) {
@@ -1591,10 +1302,6 @@ open class DeckPicker :
         return previous
     }
 
-    private fun undo() {
-        viewModel.undo()
-    }
-
     /**
      * Show a specific sync error dialog
      * @param dialogType id of dialog to show
@@ -1964,8 +1671,6 @@ open class DeckPicker :
         changes: OpChanges,
         handler: Any?,
     ) {
-        // undo state may have changed
-        invalidateOptionsMenu()
         if (changes.studyQueues && handler != this && handler != viewModel) {
             if (!activityPaused) {
                 // No need to update while the activity is paused, because `onResume` calls `refreshState` that calls `updateDeckList`.
@@ -1979,7 +1684,6 @@ open class DeckPicker :
             // as the current collection is closed before importing a new collection, make sure the
             // new collection is open before the code to update the DeckPicker ui runs
             withCol { }
-            invalidateOptionsMenu()
             updateDeckList()
             importColpkgListener?.onImportColpkg(colpkgPath)
         }
@@ -1988,20 +1692,6 @@ open class DeckPicker :
     override fun getApkgFileImportResultLauncher(): ActivityResultLauncher<Intent> = apkgFileImportResultLauncher
 
     override fun getCsvFileImportResultLauncher(): ActivityResultLauncher<Intent> = csvImportResultLauncher
-
-    /** Android's onCreateOptionsMenu does not play well with coroutines, as
-     * it expects the menu to have been fully configured by the time the routine
-     * returns. This results in flicker, as the menu gets blanked out, and then
-     * configured a moment later when the coroutine runs. To work around this,
-     * the current state is stored in the deck picker so that we can redraw the
-     * menu immediately. */
-    data class OptionsMenuState(
-        /** If undo is available, a string describing the action. */
-        val undoLabel: String?,
-        val syncIcon: SyncIconState,
-        val undoAvailable: Boolean,
-        val isColEmpty: Boolean,
-    )
 
     /**
      * [launchCatchingTask], showing a one-way sync dialog: [R.string.full_sync_confirmation]
