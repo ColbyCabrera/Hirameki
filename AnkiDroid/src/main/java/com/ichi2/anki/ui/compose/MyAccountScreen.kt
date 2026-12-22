@@ -58,11 +58,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedSecureTextField
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SecureTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,6 +95,7 @@ import com.ichi2.anki.LoginError
 import com.ichi2.anki.MyAccountScreenState
 import com.ichi2.anki.MyAccountViewModel
 import com.ichi2.anki.R
+import com.ichi2.anki.ui.compose.components.ExpressiveTextFieldDefaults
 import com.ichi2.anki.ui.compose.components.LoginErrorCard
 import com.ichi2.anki.ui.compose.components.RoundedPolygonShape
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
@@ -439,7 +440,7 @@ fun LoggedOutContent(
             Column(
                 Modifier
                     .clip(MaterialTheme.shapes.large)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
                     .padding(horizontal = 32.dp, vertical = 32.dp),
             ) {
                 var lastError by remember { mutableStateOf(loginError) }
@@ -464,7 +465,7 @@ fun LoggedOutContent(
                     }
                 }
 
-                OutlinedTextField(
+                TextField(
                     value = email,
                     onValueChange = onEmailChanged,
                     label = { Text(stringResource(R.string.username)) },
@@ -488,12 +489,13 @@ fun LoggedOutContent(
                             onNext = { passwordFocusRequester.requestFocus() },
                         ),
                     singleLine = true,
-                    shape = MaterialTheme.shapes.small,
+                    shape = ExpressiveTextFieldDefaults.shape,
+                    colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                OutlinedSecureTextField(
+                SecureTextField(
                     state = passwordState,
                     label = { Text(stringResource(R.string.password)) },
                     leadingIcon = {
@@ -534,7 +536,8 @@ fun LoggedOutContent(
                             onLoginClick()
                         }
                     },
-                    shape = MaterialTheme.shapes.small,
+                    shape = ExpressiveTextFieldDefaults.shape,
+                    colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))

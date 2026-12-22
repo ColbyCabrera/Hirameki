@@ -127,6 +127,8 @@
         <item name="sliderStyle">@style/SliderStyle</item>
         <item name="preferenceTheme">@style/PreferenceThemeOverlay.AnkiDroid</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.AnkiDroid.AlertDialog</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.AnkiDroid.MaterialAlertDialog</item>
+        <item name="textInputStyle">@style/Widget.Anki.TextInputLayout.Expressive</item>
 
         <!-- ProgressDialog-->
         <item name="dialogBackground">?attr/colorSurface</item>
@@ -261,6 +263,8 @@
         <item name="sliderStyle">@style/SliderStyle</item>
         <item name="preferenceTheme">@style/PreferenceThemeOverlay.AnkiDroid</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.AnkiDroid.AlertDialog</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.AnkiDroid.MaterialAlertDialog</item>
+        <item name="textInputStyle">@style/Widget.Anki.TextInputLayout.Expressive</item>
 
         <!-- ProgressDialog-->
         <item name="dialogBackground">?attr/colorSurface</item>

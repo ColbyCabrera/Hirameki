@@ -76,6 +76,7 @@ import com.ichi2.anki.R
 import com.ichi2.anki.notetype.ManageNoteTypeUiModel
 import com.ichi2.anki.notetype.ManageNoteTypesUiState
 import com.ichi2.anki.ui.compose.components.AnkiSearchBar
+import com.ichi2.anki.ui.compose.components.ExpressiveTextFieldDefaults
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
 
 @OptIn(
@@ -469,6 +470,8 @@ fun RenameNoteTypeDialog(
                 label = { Text(stringResource(R.string.note_type_name)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
+                shape = ExpressiveTextFieldDefaults.shape,
+                colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
             )
         },
         confirmButton = {
@@ -587,6 +590,8 @@ fun AddNoteTypeDialog(
                                     ExposedDropdownMenuAnchorType.PrimaryEditable,
                                     true,
                                 ).fillMaxWidth(),
+                        shape = ExpressiveTextFieldDefaults.shape,
+                        colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                     )
                     ExposedDropdownMenu(
                         expanded = expanded,
@@ -618,6 +623,8 @@ fun AddNoteTypeDialog(
                     label = { Text(stringResource(R.string.note_type_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
+                    shape = ExpressiveTextFieldDefaults.shape,
+                    colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                 )
             }
         },

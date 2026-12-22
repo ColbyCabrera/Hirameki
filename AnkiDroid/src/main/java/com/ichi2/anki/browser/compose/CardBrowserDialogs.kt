@@ -42,14 +42,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -82,6 +81,7 @@ import com.ichi2.anki.R
 import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.model.SelectableDeck
 import com.ichi2.anki.scheduling.SetDueDateViewModel
+import com.ichi2.anki.ui.compose.components.ExpressiveTextFieldDefaults
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
 import com.ichi2.utils.MorphShape
 
@@ -125,20 +125,12 @@ fun CardBrowserDeckSelectionDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                TextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     placeholder = { Text(stringResource(R.string.search_deck)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    colors =
-                        OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = Color.Transparent,
-                        ),
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
@@ -146,6 +138,8 @@ fun CardBrowserDeckSelectionDialog(
                             }
                         }
                     },
+                    shape = ExpressiveTextFieldDefaults.shape,
+                    colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                 )
 
                 val rootChildren = deckHierarchy[""] ?: emptyList()
@@ -418,7 +412,7 @@ fun SetDueDateDialog(
                 }
 
                 if (selectedTabIndex == 0) {
-                    OutlinedTextField(
+                    TextField(
                         value = singleDayText,
                         onValueChange = { newValue ->
                             if (newValue.all { it.isDigit() }) {
@@ -446,14 +440,8 @@ fun SetDueDateDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        shape = MaterialTheme.shapes.medium,
-                        colors =
-                            OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = Color.Transparent,
-                            ),
+                        shape = ExpressiveTextFieldDefaults.shape,
+                        colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -467,7 +455,7 @@ fun SetDueDateDialog(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
+                            TextField(
                                 value = startText,
                                 onValueChange = { newValue ->
                                     if (newValue.all { it.isDigit() }) {
@@ -487,16 +475,10 @@ fun SetDueDateDialog(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
                                 singleLine = true,
-                                shape = MaterialTheme.shapes.medium,
-                                colors =
-                                    OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                        unfocusedBorderColor = Color.Transparent,
-                                    ),
+                                shape = ExpressiveTextFieldDefaults.shape,
+                                colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                             )
-                            OutlinedTextField(
+                            TextField(
                                 value = endText,
                                 onValueChange = { newValue ->
                                     if (newValue.all { it.isDigit() }) {
@@ -516,14 +498,8 @@ fun SetDueDateDialog(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
                                 singleLine = true,
-                                shape = MaterialTheme.shapes.medium,
-                                colors =
-                                    OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                        unfocusedBorderColor = Color.Transparent,
-                                    ),
+                                shape = ExpressiveTextFieldDefaults.shape,
+                                colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                             )
                         }
                     }
@@ -946,7 +922,7 @@ fun RepositionCardDialog(
                     }
                 }
 
-                OutlinedTextField(
+                TextField(
                     value = startPositionText,
                     onValueChange = { newValue ->
                         if (newValue.all { it.isDigit() }) {
@@ -968,17 +944,11 @@ fun RepositionCardDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    colors =
-                        OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = Color.Transparent,
-                        ),
+                    shape = ExpressiveTextFieldDefaults.shape,
+                    colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                 )
 
-                OutlinedTextField(
+                TextField(
                     value = stepText,
                     onValueChange = { newValue ->
                         if (newValue.all { it.isDigit() }) {
@@ -996,14 +966,8 @@ fun RepositionCardDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    colors =
-                        OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = Color.Transparent,
-                        ),
+                    shape = ExpressiveTextFieldDefaults.shape,
+                    colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                 )
 
                 Row(

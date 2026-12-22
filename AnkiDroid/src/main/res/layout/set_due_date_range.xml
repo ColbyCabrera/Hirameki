@@ -24,6 +24,7 @@
 
 
     <com.google.android.material.textfield.TextInputLayout
+        style="@style/Widget.Anki.TextInputLayout.Expressive.OnContainer"
         android:id="@+id/date_range_start_layout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -46,6 +47,7 @@
     </com.google.android.material.textfield.TextInputLayout>
 
     <com.google.android.material.textfield.TextInputLayout
+        style="@style/Widget.Anki.TextInputLayout.Expressive.OnContainer"
         android:id="@+id/date_range_end_layout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

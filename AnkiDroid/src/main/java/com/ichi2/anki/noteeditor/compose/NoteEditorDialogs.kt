@@ -14,9 +14,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +30,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.R
+import com.ichi2.anki.ui.compose.components.ExpressiveTextFieldDefaults
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
 
 /**
@@ -127,27 +128,33 @@ fun AddToolbarItemDialog(
                     text = stringResource(R.string.toolbar_item_explain_edit_or_remove),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                OutlinedTextField(
+                TextField(
                     value = iconText,
                     onValueChange = { iconText = it },
                     label = { Text(stringResource(R.string.note_editor_toolbar_icon)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     isError = iconText.isBlank(),
+                    shape = ExpressiveTextFieldDefaults.shape,
+                    colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                 )
-                OutlinedTextField(
+                TextField(
                     value = prefixText,
                     onValueChange = { prefixText = it },
                     label = { Text(stringResource(R.string.before_text)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    shape = ExpressiveTextFieldDefaults.shape,
+                    colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                 )
-                OutlinedTextField(
+                TextField(
                     value = suffixText,
                     onValueChange = { suffixText = it },
                     label = { Text(stringResource(R.string.after_text)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    shape = ExpressiveTextFieldDefaults.shape,
+                    colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -399,12 +406,14 @@ fun DeckSelectionDialog(
         title = { Text(text = stringResource(R.string.select_deck_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                TextField(
                     value = searchQueryParams,
                     onValueChange = { searchQueryParams = it },
                     placeholder = { Text(stringResource(R.string.search_deck)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    shape = ExpressiveTextFieldDefaults.shape,
+                    colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                 )
                 LazyColumn(
                     modifier =

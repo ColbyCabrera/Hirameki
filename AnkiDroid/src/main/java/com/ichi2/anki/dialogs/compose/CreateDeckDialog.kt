@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
 import com.ichi2.anki.R
 import com.ichi2.anki.deckpicker.DeckPickerViewModel.DeckNameError
+import com.ichi2.anki.ui.compose.components.ExpressiveTextFieldDefaults
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
 import kotlinx.coroutines.delay
 
@@ -78,7 +79,7 @@ fun CreateDeckDialog(
 
     AlertDialog(onDismissRequest = onDismissRequest, title = { Text(text = title) }, text = {
         Column {
-            OutlinedTextField(
+            TextField(
                 value = deckName,
                 onValueChange = { deckName = it },
                 modifier =
@@ -105,6 +106,8 @@ fun CreateDeckDialog(
                             }
                         },
                     ),
+                shape = ExpressiveTextFieldDefaults.shape,
+                colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
             )
         }
     }, confirmButton = {

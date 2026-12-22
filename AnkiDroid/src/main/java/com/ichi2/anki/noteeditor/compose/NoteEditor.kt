@@ -43,7 +43,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,6 +69,7 @@ import com.ichi2.anki.dialogs.compose.DiscardChangesDialog
 import com.ichi2.anki.dialogs.compose.TagsDialog
 import com.ichi2.anki.dialogs.compose.TagsState
 import com.ichi2.anki.noteeditor.ToolbarButtonModel
+import com.ichi2.anki.ui.compose.components.ExpressiveTextFieldDefaults
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
 
 /**
@@ -273,7 +274,7 @@ fun NoteEditorScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.large,
             ) {
@@ -417,24 +418,20 @@ fun NoteTypeSelector(
         onExpandedChange = { expanded = it },
         modifier = modifier.fillMaxWidth(),
     ) {
-        OutlinedTextField(
+        TextField(
             value = selectedNoteType,
             label = { Text(stringResource(R.string.CardEditorModel)) },
             onValueChange = {},
             readOnly = true,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            shape = MaterialTheme.shapes.small,
             modifier =
                 Modifier
                     .menuAnchor(
                         type = PrimaryNotEditable,
                         enabled = true,
                     ).fillMaxWidth(),
-            colors =
-                TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
+            shape = ExpressiveTextFieldDefaults.shape,
+            colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
         )
         ExposedDropdownMenu(
             expanded = expanded,
@@ -487,24 +484,20 @@ fun DeckSelector(
         onExpandedChange = { expanded = it },
         modifier = modifier.fillMaxWidth(),
     ) {
-        OutlinedTextField(
+        TextField(
             value = selectedDeck,
             onValueChange = {},
             readOnly = true,
             label = { Text(stringResource(R.string.CardEditorNoteDeck)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            shape = MaterialTheme.shapes.small,
             modifier =
                 Modifier
                     .menuAnchor(
                         type = PrimaryNotEditable,
                         enabled = true,
                     ).fillMaxWidth(),
-            colors =
-                TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
+            shape = ExpressiveTextFieldDefaults.shape,
+            colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
         )
         ExposedDropdownMenu(
             expanded = expanded,
@@ -671,9 +664,10 @@ fun NoteFieldEditor(
                         }
                     },
             placeholder = { Text(field.hint) },
-            shape = MaterialTheme.shapes.medium,
             minLines = 2,
             maxLines = 10,
+            // Styled like the other fields when unfocused. Outlined to draw a border on focus
+            shape = ExpressiveTextFieldDefaults.shape,
             colors =
                 OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surface,

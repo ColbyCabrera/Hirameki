@@ -18,7 +18,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +38,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.ichi2.anki.Flag
 import com.ichi2.anki.R
+import com.ichi2.anki.ui.compose.components.ExpressiveTextFieldDefaults
 
 @Composable
 fun FlagRenameScreen(
@@ -149,18 +149,13 @@ private fun EditFlagName(
                     .weight(1f)
                     .focusRequester(focusRequester),
             singleLine = true,
-            colors =
-                TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = MaterialTheme.colorScheme.primary,
-                    unfocusedIndicatorColor = MaterialTheme.colorScheme.outline,
-                ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions =
                 KeyboardActions(onDone = {
                     if (isValid) onSave(textState.text.trim())
                 }),
+            shape = ExpressiveTextFieldDefaults.shape,
+            colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
         )
         IconButton(onClick = onCancel) {
             Icon(

@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.updatePadding
 import androidx.core.widget.doOnTextChanged
 import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -335,6 +336,8 @@ fun AlertDialog.input(
         getInputTextLayout().errorIconDrawable = null
     }
 
+    if (hint.isNullOrEmpty()) getInputField().centerTextVertically()
+
     getInputField().apply {
         if (displayKeyboard) {
             AndroidUiUtils.setFocusAndOpenKeyboard(this, window!!)
@@ -372,6 +375,12 @@ fun AlertDialog.input(
         moveCursorToEnd()
     }
     return this
+}
+
+/** A filled [TextInputLayout] reserves space for a label above the text, even if there is no label */
+private fun EditText.centerTextVertically() {
+    val verticalPadding = (paddingTop + paddingBottom) / 2
+    updatePadding(top = verticalPadding, bottom = verticalPadding)
 }
 
 /**

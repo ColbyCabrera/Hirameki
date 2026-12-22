@@ -32,9 +32,9 @@
             app:layout_constraintHeight_min="48dp"
             app:layout_constraintTop_toBottomOf="@id/label_find"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintEnd_toEndOf="parent"
-            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
+            app:layout_constraintEnd_toEndOf="parent">
             <com.google.android.material.textfield.TextInputEditText
+                style="@style/Widget.Anki.TextInputEditText.Unlabeled"
                 android:id="@+id/input_search"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -60,9 +60,9 @@
             app:layout_constraintHeight_min="48dp"
             app:layout_constraintTop_toBottomOf="@id/label_replace"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintEnd_toEndOf="parent"
-            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
+            app:layout_constraintEnd_toEndOf="parent">
             <com.google.android.material.textfield.TextInputEditText
+                style="@style/Widget.Anki.TextInputEditText.Unlabeled"
                 android:id="@+id/input_replace"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

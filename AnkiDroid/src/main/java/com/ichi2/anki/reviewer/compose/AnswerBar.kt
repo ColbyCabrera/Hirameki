@@ -39,6 +39,7 @@ import anki.scheduler.CardAnswer
 import com.ichi2.anki.reviewer.AnswerButtonsAppearance
 import com.ichi2.anki.settings.enums.AnswerButtonsLayout
 import com.ichi2.anki.settings.enums.MoreOptionsPosition
+import com.ichi2.anki.ui.compose.components.ExpressiveTextFieldDefaults
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
 
 /*
@@ -251,6 +252,7 @@ private fun DockedAnswerBar(
                             Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = AnswerBarConstants.DockedContentHorizontalPadding),
+                        colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
                     )
                 }
                 if (!hideControlsForIme) {
