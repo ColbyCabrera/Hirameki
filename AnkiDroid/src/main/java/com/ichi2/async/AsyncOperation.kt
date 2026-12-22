@@ -7,6 +7,7 @@ import com.ichi2.anki.Channel
 import com.ichi2.anki.DeckPicker
 import com.ichi2.anki.dialogs.DialogHandler
 import com.ichi2.anki.dialogs.DialogHandlerMessage
+import com.ichi2.anki.showSimpleNotification
 
 abstract class AsyncOperation {
     abstract val notificationMessage: String?
