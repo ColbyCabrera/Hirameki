@@ -14,6 +14,7 @@ import anki.decks.SetDeckCollapsedRequest
 import anki.i18n.GeneratedTranslations
 import anki.sync.SyncStatusResponse
 import com.ichi2.anki.CardBrowser
+import com.ichi2.anki.CollectionManager
 import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.CollectionManager.withOpenColOrNull
@@ -62,10 +63,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.ankiweb.rsdroid.RustCleanup
 import net.ankiweb.rsdroid.exceptions.BackendDeckIsFilteredException
 import net.ankiweb.rsdroid.exceptions.BackendNetworkException
@@ -91,7 +95,32 @@ class DeckPickerViewModel :
      */
     var lastAutoSyncAttemptMs: Long = 0L
 
-    val flowOfStartupResponse = MutableStateFlow<StartupResponse?>(null)
+    /**
+     * Whether the user logged in to sync and that sync hasn't started yet. Kept here as startup may
+     * still be running when the login ends, and the activity may be recreated before it finishes.
+     */
+    var isLoginSyncPending: Boolean = false
+
+    private val _startupState = MutableStateFlow<StartupState>(StartupState.Loading)
+
+    /** @see handleStartup */
+    val startupState: StateFlow<StartupState> = _startupState.asStateFlow()
+
+    private val pendingStartupResult = MutableStateFlow<StartupState?>(null)
+
+    /**
+     * The outcome of the latest startup check, until [DeckPicker] claims it with [consumeStartupResult].
+     *
+     * Separate from [startupState], which keeps its value: requesting permissions or showing the
+     * startup dialogs must happen once per check, rather than on each resume.
+     */
+    val startupResults: Flow<StartupState> = pendingStartupResult.filterNotNull()
+
+    /** Whether [DeckPicker] has yet to act on the outcome of the latest startup check */
+    val hasPendingStartupResult: Boolean
+        get() = pendingStartupResult.value != null
+
+    private var startupJob: Job? = null
 
     private val flowOfDeckDueTree = MutableStateFlow<DeckNode?>(null)
 
@@ -320,24 +349,6 @@ class DeckPickerViewModel :
      */
     private val flowOfRefreshDeckList = MutableSharedFlow<Unit>()
 
-    val flowOfDeckList =
-        combine(
-            flowOfDeckDueTree,
-            flowOfCurrentDeckFilter,
-            flowOfFocusedDeck,
-            flowOfBuriedDecks,
-            combine(flowOfCurrentDeckId, flowOfRefreshDeckList.onStart { emit(Unit) }, ::Pair),
-        ) { tree, filter, _, buriedDecks, (currentDeckId, _) ->
-            if (tree == null) return@combine FlattenedDeckList.empty
-
-            Timber.i("currentDeckId: %d", currentDeckId)
-
-            FlattenedDeckList(
-                data = tree.filterAndFlattenDisplay(filter, currentDeckId, buriedDecks),
-                hasSubDecks = tree.children.any { it.children.any() },
-            )
-        }
-
     val flowOfDestination = MutableSharedFlow<Destination>()
 
     /**
@@ -383,16 +394,29 @@ class DeckPickerViewModel :
 
     val flowOfCollectionHasNoCards = MutableStateFlow(true)
 
-    val flowOfDeckListInInitialState =
-        combine(flowOfDeckDueTree, flowOfCollectionHasNoCards) { tree, noCards ->
-            if (tree == null) return@combine null
-            // Check if default deck is the only available and there are no cards
-            tree.onlyHasDefaultDeck() && noCards
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = null)
+    // Eagerly shared: must be declared after the flows it combines
+    val deckListState: StateFlow<DeckListState> =
+        combine(
+            combine(flowOfDeckDueTree, flowOfRefreshDeckList.onStart { emit(Unit) }) { tree, _ -> tree },
+            flowOfCollectionHasNoCards,
+            flowOfCurrentDeckFilter,
+            flowOfBuriedDecks,
+            flowOfCurrentDeckId,
+        ) { tree, noCards, filter, buriedDecks, currentDeckId ->
+            when {
+                tree == null -> DeckListState.Loading
+                tree.onlyHasDefaultDeck() && noCards -> DeckListState.NewCollection
+                else ->
+                    DeckListState.Loaded(
+                        decks = tree.filterAndFlattenDisplay(filter, currentDeckId, buriedDecks),
+                        hasSubDecks = tree.children.any { it.children.any() },
+                    )
+            }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = DeckListState.Loading)
 
     val flowOfCardsDue =
-        combine(flowOfDeckDueTree, flowOfDeckListInInitialState) { tree, inInitialState ->
-            if (tree == null || inInitialState != false) return@combine null
+        combine(flowOfDeckDueTree, deckListState) { tree, deckList ->
+            if (tree == null || deckList !is DeckListState.Loaded) return@combine null
             tree.newCount + tree.revCount + tree.lrnCount
         }
 
@@ -814,9 +838,11 @@ class DeckPickerViewModel :
                                 .queryLongList(
                                     "SELECT DISTINCT did FROM cards WHERE queue IN (${SiblingBuried.code}, ${ManuallyBuried.code})",
                                 ).toSet()
-                        dueTree = sched.deckDueTree()
+                        val tree = sched.deckDueTree()
+                        // The tree goes last: on the first load, it is what takes [deckListState] out of Loading
                         flowOfCollectionHasNoCards.value = isEmpty
                         flowOfBuriedDecks.value = buriedDecks
+                        dueTree = tree
                         true
                     } ?: return@launch
 
@@ -950,50 +976,72 @@ class DeckPickerViewModel :
         ) : CreateDeckDialogState()
     }
 
-    sealed class StartupResponse {
-        data class RequestPermissions(
-            val requiredPermissions: PermissionSet,
-        ) : StartupResponse()
-
-        /**
-         * The app failed to start and is probably unusable (e.g. No disk space/DB corrupt)
-         *
-         * @see InitialActivity.StartupFailure
-         */
-        data class FatalError(
-            val failure: InitialActivity.StartupFailure,
-        ) : StartupResponse()
-
-        data object Success : StartupResponse()
-    }
-
     /**
-     * The first call in showing dialogs for startup - error or success.
-     * Attempts startup if storage permission has been acquired, else, it requests the permission
+     * Starts the check which decides what [DeckPicker] shows, updating [startupState].
      *
-     * @see flowOfStartupResponse
+     * Requests the storage permission if it is missing. Otherwise the collection is opened in the
+     * background: this waits for the collection queue, which a sync on an unresponsive server can
+     * hold for minutes.
+     *
+     * Call this each time the activity is created: the collection may have been closed or replaced
+     * while this ViewModel survived.
      */
     fun handleStartup(environment: AnkiDroidEnvironment) {
-        hasCompletedStartup = false
+        resetStartup()
         if (!environment.hasRequiredPermissions()) {
             Timber.i("${this.javaClass.simpleName}: postponing startup code - permission screen shown")
-            flowOfStartupResponse.value =
-                StartupResponse.RequestPermissions(environment.requiredPermissions)
+            onStartupChecked(StartupState.NeedsPermissions(environment.requiredPermissions))
             return
         }
 
         Timber.d("handleStartup: Continuing after permission granted")
-        val failure = InitialActivity.getStartupFailureType(environment::initializeAnkiDroidFolder)
-        if (failure != null) {
-            flowOfStartupResponse.value = StartupResponse.FatalError(failure)
-            return
-        }
+        // the decks may belong to a collection which was replaced
+        if (!CollectionManager.isCollectionOpenFlow.value) dueTree = null
+        startupJob =
+            viewModelScope.launch {
+                val failure =
+                    withContext(ioDispatcher) {
+                        InitialActivity.getStartupFailureType(environment::initializeAnkiDroidFolder)
+                    }
+                ensureActive()
 
-        // successful startup
+                if (failure != null) {
+                    onStartupChecked(StartupState.Failed(failure))
+                    awaitCollectionReopened()
+                    // The startup dialogs and automatic sync are left for the next launch: they could
+                    // interfere with the recovery which opened the collection
+                    Timber.i("Collection opened after startup failed")
+                    pendingStartupResult.value = null
+                    _startupState.value = StartupState.Ready
+                    return@launch
+                }
 
-        configureRenderingMode()
+                configureRenderingMode()
+                onStartupChecked(StartupState.Ready)
+            }
+    }
 
-        flowOfStartupResponse.value = StartupResponse.Success
+    /** Returns to [StartupState.Loading], until the next call to [handleStartup] */
+    fun resetStartup() {
+        startupJob?.cancel()
+        hasCompletedStartup = false
+        pendingStartupResult.value = null
+        _startupState.value = StartupState.Loading
+    }
+
+    private fun onStartupChecked(result: StartupState) {
+        Timber.d("onStartupChecked: %s", result)
+        _startupState.value = result
+        pendingStartupResult.value = result
+    }
+
+    /** @return `true` if [result] is current, and the caller is the first to act on it */
+    fun consumeStartupResult(result: StartupState): Boolean = pendingStartupResult.compareAndSet(result, null)
+
+    /** Waits for the collection to open, such as by restoring a backup after startup failed */
+    private suspend fun awaitCollectionReopened() {
+        CollectionManager.isCollectionOpenFlow.first { isOpen -> !isOpen }
+        CollectionManager.isCollectionOpenFlow.first { isOpen -> isOpen }
     }
 
     /**
@@ -1012,21 +1060,49 @@ class DeckPickerViewModel :
         fun initializeAnkiDroidFolder(): Boolean
     }
 
-    /** Represents [dueTree] as a list */
-    data class FlattenedDeckList(
-        val data: List<DisplayDeckNode>,
-        val hasSubDecks: Boolean,
-    ) {
-        companion object {
-            val empty = FlattenedDeckList(emptyList(), hasSubDecks = false)
-        }
-    }
-
     data class SyncDialogState(
         val title: String,
         val message: String,
         val onCancel: () -> Unit,
     )
+}
+
+/** Progress of the check run by [DeckPickerViewModel.handleStartup] */
+sealed interface StartupState {
+    /** The check is running */
+    data object Loading : StartupState
+
+    /** The collection can't be accessed until the user grants [requiredPermissions] */
+    data class NeedsPermissions(
+        val requiredPermissions: PermissionSet,
+    ) : StartupState
+
+    /**
+     * The app failed to start and is probably unusable (e.g. No disk space/DB corrupt)
+     *
+     * @see InitialActivity.StartupFailure
+     */
+    data class Failed(
+        val failure: InitialActivity.StartupFailure,
+    ) : StartupState
+
+    /** The collection was opened. It may be closed afterwards: see [CollectionManager.isCollectionOpenFlow] */
+    data object Ready : StartupState
+}
+
+/** Contents of the deck list */
+sealed interface DeckListState {
+    /** The decks haven't been read from the collection yet */
+    data object Loading : DeckListState
+
+    /** The collection only has an empty default deck */
+    data object NewCollection : DeckListState
+
+    /** @param decks the visible decks. Empty if no deck matches the user's search */
+    data class Loaded(
+        val decks: List<DisplayDeckNode>,
+        val hasSubDecks: Boolean,
+    ) : DeckListState
 }
 
 /** Result of [DeckPickerViewModel.deleteDeck] */

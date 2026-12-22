@@ -71,9 +71,10 @@ import com.ichi2.anki.common.utils.annotation.KotlinCleanup
 import com.ichi2.anki.deckpicker.DeckPickerEffect
 import com.ichi2.anki.deckpicker.DeckPickerViewModel
 import com.ichi2.anki.deckpicker.DeckPickerViewModel.AnkiDroidEnvironment
-import com.ichi2.anki.deckpicker.DeckPickerViewModel.FlattenedDeckList
-import com.ichi2.anki.deckpicker.DeckPickerViewModel.StartupResponse
 import com.ichi2.anki.deckpicker.DeckSelectionType
+import com.ichi2.anki.deckpicker.StartupState
+import com.ichi2.anki.deckpicker.compose.DeckPickerDialogs
+import com.ichi2.anki.deckpicker.compose.DeckPickerLoadingScreen
 import com.ichi2.anki.deckpicker.compose.DeckPickerNavHost
 import com.ichi2.anki.dialogs.BackupPromptDialog
 import com.ichi2.anki.dialogs.ConfirmationDialog
@@ -138,7 +139,6 @@ import com.ichi2.utils.title
 import com.ichi2.widget.WidgetStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ankiweb.rsdroid.Translations
@@ -277,13 +277,6 @@ open class DeckPicker :
     val dueTree: DeckNode?
         get() = viewModel.dueTree
 
-    /**
-     * Flag to indicate whether the activity will perform a sync in its onResume.
-     * Since syncing closes the database, this flag allows us to avoid doing any
-     * work in onResume that might use the database and go straight to syncing.
-     */
-    private var syncOnResume = false
-
     override val permissionScreenLauncher = recreateActivityResultLauncher()
 
     private val reviewLauncher =
@@ -307,7 +300,8 @@ open class DeckPicker :
             ActivityResultContracts.StartActivityForResult(),
             DeckPickerActivityResultCallback {
                 if (it.resultCode == RESULT_OK) {
-                    syncOnResume = true
+                    // started by refreshState, once the activity resumes and startup is complete
+                    viewModel.isLoginSyncPending = true
                 }
             },
         )
@@ -426,7 +420,9 @@ open class DeckPicker :
         Timber.d("Not displaying app intro")
         if (intent.hasExtra(INTENT_SYNC_FROM_LOGIN)) {
             Timber.d("launched from introduction activity login: syncing")
-            syncOnResume = true
+            viewModel.isLoginSyncPending = true
+            // the ViewModel now tracks this: don't sync again if the activity is recreated
+            intent.removeExtra(INTENT_SYNC_FROM_LOGIN)
         }
 
         // TODO This method is run on every activity recreation, which can happen often.
@@ -464,31 +460,42 @@ open class DeckPicker :
                 )
             val navigator = remember(navigationState) { Navigator(navigationState) }
 
+            val startupState by viewModel.startupState.collectAsStateWithLifecycle()
             val isOpen by CollectionManager.isCollectionOpenFlow.collectAsStateWithLifecycle()
             // Keeping navigationState above this gate preserves the Nav3 back stack across
             // transient collection closures; entry-scoped ViewModels and saveable state below
             // still reset while the collection is closed so they reload fresh collection data.
-            if (!isOpen) return@setContent
+            val canUseCollection = startupState is StartupState.Ready && isOpen
 
             AnkiDroidTheme {
-                DeckPickerNavHost(
-                    navigator = navigator,
+                if (canUseCollection) {
+                    DeckPickerNavHost(
+                        navigator = navigator,
+                        viewModel = viewModel,
+                        cardBrowserViewModel = { cardBrowserViewModel },
+                        actionHandler = { actionHandler },
+                        fragmented = fragmented,
+                        onLaunchIntent = { startActivity(it) },
+                        onAddNote = { addNote() },
+                        onAddSharedDeck = { openAnkiWebSharedDecks() },
+                        onAddFilteredDeck = { viewModel.showCreateFilteredDeckDialog() },
+                        onShowDialogFragment = { it.show(supportFragmentManager, null) },
+                        onImport = { showImportDialog() },
+                        onExport = { exportCollection() },
+                    )
+                } else {
+                    DeckPickerLoadingScreen(startupState)
+                }
+
+                // Outside the gate: startup and sync report problems while the collection is closed
+                DeckPickerDialogs(
                     viewModel = viewModel,
-                    cardBrowserViewModel = { cardBrowserViewModel },
-                    actionHandler = { actionHandler },
-                    fragmented = fragmented,
-                    onLaunchIntent = { startActivity(it) },
-                    onAddNote = { addNote() },
-                    onAddSharedDeck = { openAnkiWebSharedDecks() },
-                    onAddFilteredDeck = { viewModel.showCreateFilteredDeckDialog() },
-                    onShowDialogFragment = { it.show(supportFragmentManager, null) },
+                    canUseCollection = canUseCollection,
                     onLoginToAnkiWeb = { loginToSyncServer() },
                     onLocalNetworkPermissionRequest = { conflict ->
                         pendingSyncConflict = conflict
                         localNetworkPermissionLauncher.launch(Permissions.ACCESS_LOCAL_NETWORK)
                     },
-                    onImport = { showImportDialog() },
-                    onExport = { exportCollection() },
                     onFinish = { finish() },
                 )
             }
@@ -520,28 +527,29 @@ open class DeckPicker :
             // TODO: The subtitle that shows the number of due cards needs to be migrated to the Compose TopAppBar.
         }
 
-        fun onDeckListChanged(deckList: FlattenedDeckList) {
-        }
-
         fun onDecksReloaded(param: Unit) {
             hideProgressBar()
         }
 
-        fun onStartupResponse(response: StartupResponse) {
-            Timber.d("onStartupResponse: %s", response)
-            viewModel.flowOfStartupResponse.value = null
-            when (response) {
-                is StartupResponse.RequestPermissions -> {
+        fun onStartupResult(result: StartupState) {
+            if (!viewModel.consumeStartupResult(result)) return
+            Timber.d("onStartupResult: %s", result)
+            when (result) {
+                is StartupState.Loading -> {}
+
+                is StartupState.NeedsPermissions -> {
                     permissionScreenLauncher.launch(
-                        PermissionsActivity.getIntent(this, response.requiredPermissions),
+                        PermissionsActivity.getIntent(this, result.requiredPermissions),
                     )
                 }
 
-                is StartupResponse.Success -> {
+                is StartupState.Ready -> {
                     showStartupScreensAndDialogs(sharedPrefs(), 0)
+                    // onResume skipped this, as startup wasn't complete
+                    refreshState()
                 }
 
-                is StartupResponse.FatalError -> handleStartupFailure(response.failure)
+                is StartupState.Failed -> handleStartupFailure(result.failure)
             }
         }
 
@@ -571,11 +579,8 @@ open class DeckPicker :
         viewModel.flowOfDestination.launchCollectionInLifecycleScope(::onDestinationChanged)
         viewModel.flowOfPromptUserToUpdateScheduler.launchCollectionInLifecycleScope(::onPromptUserToUpdateScheduler)
         viewModel.flowOfCardsDue.launchCollectionInLifecycleScope(::onCardsDueChanged)
-        viewModel.flowOfDeckList.launchCollectionInLifecycleScope(::onDeckListChanged)
         viewModel.flowOfDecksReloaded.launchCollectionInLifecycleScope(::onDecksReloaded)
-        viewModel.flowOfStartupResponse
-            .filterNotNull()
-            .launchCollectionInLifecycleScope(::onStartupResponse)
+        viewModel.startupResults.launchCollectionInLifecycleScope(::onStartupResult)
     }
 
     private val onReceiveContentListener =
@@ -750,9 +755,19 @@ open class DeckPicker :
         // As `loadDeckCounts` is cancelled in `migrate()`
         val message = dialogHandler.popMessage()
         super.onResume()
-        if (hasCollectionStoragePermissions()) {
-            refreshState()
-            maybeAutoSyncOnResume()
+        // If startup hasn't completed, onStartupResult refreshes instead
+        if (viewModel.startupState.value is StartupState.Ready &&
+            !viewModel.hasPendingStartupResult &&
+            hasCollectionStoragePermissions()
+        ) {
+            if (CollectionManager.isCollectionOpenFlow.value) {
+                refreshState()
+                maybeAutoSyncOnResume()
+            } else {
+                // Closed by another screen: reopen it in the background, handling any failure
+                Timber.i("Collection closed while paused: restarting startup")
+                handleStartup()
+            }
         }
         message?.let { dialogHandler.sendStoredMessage(it) }
     }
@@ -762,12 +777,16 @@ open class DeckPicker :
         showDeferredMeteredSyncConfirmation()
     }
 
+    /** Updates the deck list, or performs the sync which the user logged in for */
     fun refreshState() {
-        // Due to the App Introduction, this may be called before permission has been granted.
-        if (syncOnResume && hasCollectionStoragePermissions()) {
-            Timber.i("Performing Sync on Resume")
+        if (viewModel.startupState.value !is StartupState.Ready) {
+            Timber.d("refreshState: waiting for startup")
+            return
+        }
+        if (viewModel.isLoginSyncPending) {
+            Timber.i("Performing Sync after login")
             // sync() can call refreshState() while waiting for metered confirmation
-            syncOnResume = false
+            viewModel.isLoginSyncPending = false
             sync()
         } else {
             updateDeckList()
@@ -826,6 +845,10 @@ open class DeckPicker :
         if (viewModel.isSyncing.value || isWaitingForMeteredSyncConfirmation()) return false
 
         return when {
+            viewModel.isLoginSyncPending -> {
+                Timber.d("autoSync: refreshState will sync")
+                false
+            }
             !Prefs.isAutoSyncEnabled -> {
                 Timber.d("autoSync: not enabled")
                 false
@@ -1236,6 +1259,7 @@ open class DeckPicker :
                 Timber.i("Updated preferences with no integrity check - restarting activity")
                 // If integrityCheck() doesn't occur, but we did update preferences we should restart DeckPicker to
                 // proceed
+                viewModel.resetStartup()
                 ActivityCompat.recreate(this)
                 return
             }

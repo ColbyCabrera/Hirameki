@@ -14,6 +14,7 @@ import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.common.time.MockTime
 import com.ichi2.anki.common.time.TimeManager
 import com.ichi2.anki.deckpicker.DeckPickerViewModel
+import com.ichi2.anki.deckpicker.StartupState
 import com.ichi2.anki.dialogs.BackupPromptDialog
 import com.ichi2.anki.preferences.sharedPrefs
 import com.ichi2.anki.settings.Prefs
@@ -43,10 +44,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 
 @RunWith(AndroidJUnit4::class)
 class DeckPickerResumeAnrTest : RobolectricTest() {
@@ -167,9 +165,7 @@ class DeckPickerResumeAnrTest : RobolectricTest() {
         )
 
         assertFalse(viewModel.hasCompletedStartup)
-        assertIs<DeckPickerViewModel.StartupResponse.RequestPermissions>(
-            viewModel.flowOfStartupResponse.value,
-        )
+        assertIs<StartupState.NeedsPermissions>(viewModel.startupState.value)
     }
 
     @Test
@@ -203,9 +199,9 @@ class DeckPickerResumeAnrTest : RobolectricTest() {
             advanceRobolectricLooper()
 
             val deckPicker = controller.get()
-            assertNull(
-                deckPicker.viewModel.flowOfStartupResponse.value,
-                "StartupResponse.Success must be consumed so onResume doesn't replay startup",
+            assertFalse(
+                deckPicker.viewModel.hasPendingStartupResult,
+                "The startup result must be consumed so onResume doesn't replay startup",
             )
             assertTrue(deckPicker.viewModel.hasCompletedStartup)
             assertEquals(0L, Prefs.lastSyncTime, "Failed auto-sync must not advance lastSyncTime")
@@ -230,15 +226,6 @@ class DeckPickerResumeAnrTest : RobolectricTest() {
         } finally {
             unmockkObject(backend)
             unmockkObject(NetworkUtils)
-        }
-    }
-
-    private fun advanceRobolectricLooperUntil(condition: () -> Boolean) {
-        val deadline = TimeSource.Monotonic.markNow() + 15.seconds
-        while (!condition()) {
-            check(deadline.hasNotPassedNow()) { "Timed out waiting for condition" }
-            advanceRobolectricLooper()
-            Thread.yield()
         }
     }
 }
