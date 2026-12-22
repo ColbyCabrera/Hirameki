@@ -14,18 +14,10 @@ import com.ichi2.anki.AnkiActivity
 import com.ichi2.anki.ConflictResolution
 import com.ichi2.anki.R
 import com.ichi2.anki.dialogs.SyncErrorDialog.Type.DIALOG_COLLECTION_TOO_LARGE
-import com.ichi2.anki.dialogs.SyncErrorDialog.Type.DIALOG_CONNECTION_ERROR
-import com.ichi2.anki.dialogs.SyncErrorDialog.Type.DIALOG_MEDIA_SYNC_ERROR
-import com.ichi2.anki.dialogs.SyncErrorDialog.Type.DIALOG_SYNC_BASIC_CHECK_ERROR
 import com.ichi2.anki.dialogs.SyncErrorDialog.Type.DIALOG_SYNC_CONFLICT_CONFIRM_KEEP_LOCAL
 import com.ichi2.anki.dialogs.SyncErrorDialog.Type.DIALOG_SYNC_CONFLICT_CONFIRM_KEEP_REMOTE
 import com.ichi2.anki.dialogs.SyncErrorDialog.Type.DIALOG_SYNC_CONFLICT_RESOLUTION
-import com.ichi2.anki.dialogs.SyncErrorDialog.Type.DIALOG_SYNC_CORRUPT_COLLECTION
-import com.ichi2.anki.dialogs.SyncErrorDialog.Type.DIALOG_SYNC_SANITY_ERROR
-import com.ichi2.anki.dialogs.SyncErrorDialog.Type.DIALOG_SYNC_SANITY_ERROR_CONFIRM_KEEP_LOCAL
-import com.ichi2.anki.dialogs.SyncErrorDialog.Type.DIALOG_SYNC_SANITY_ERROR_CONFIRM_KEEP_REMOTE
 import com.ichi2.anki.utils.ext.dismissAllDialogFragments
-import com.ichi2.anki.utils.openUrl
 
 @Suppress("DEPRECATION") // deprecated types are still used for existing sync errors
 class SyncErrorDialog : AsyncDialogFragment() {
@@ -40,8 +32,6 @@ class SyncErrorDialog : AsyncDialogFragment() {
         fun loginToSyncServer()
 
         fun sync(conflict: ConflictResolution? = null)
-
-        fun mediaCheck()
 
         fun integrityCheck()
     }
@@ -64,18 +54,6 @@ class SyncErrorDialog : AsyncDialogFragment() {
                         requireSyncErrorDialogListener().loginToSyncServer()
                     }.setNegativeButton(R.string.dialog_cancel) { _, _ -> }
                     .create()
-            }
-
-            DIALOG_CONNECTION_ERROR,
-            -> {
-                // Connection error; allow user to retry or cancel
-                dialog
-                    .setIcon(R.drawable.sync_problem_24px)
-                    .setPositiveButton(R.string.retry) { _, _ ->
-                        syncAndDismissAllDialogFragments()
-                    }.setNegativeButton(R.string.dialog_cancel) { _, _ ->
-                        activity?.dismissAllDialogFragments()
-                    }.create()
             }
 
             DIALOG_SYNC_CONFLICT_RESOLUTION -> {
@@ -115,66 +93,6 @@ class SyncErrorDialog : AsyncDialogFragment() {
                     .create()
             }
 
-            DIALOG_SYNC_SANITY_ERROR -> {
-                // Sync sanity check error; allow user to cancel, or choose between local and remote versions
-                dialog
-                    .setPositiveButton(R.string.sync_sanity_local) { _, _ ->
-                        requireSyncErrorDialogListener().showSyncErrorDialog(
-                            DIALOG_SYNC_SANITY_ERROR_CONFIRM_KEEP_LOCAL,
-                        )
-                    }.setNeutralButton(R.string.sync_sanity_remote) { _, _ ->
-                        requireSyncErrorDialogListener().showSyncErrorDialog(
-                            DIALOG_SYNC_SANITY_ERROR_CONFIRM_KEEP_REMOTE,
-                        )
-                    }.setNegativeButton(R.string.dialog_cancel) { _, _ -> }
-                    .create()
-            }
-
-            DIALOG_SYNC_SANITY_ERROR_CONFIRM_KEEP_LOCAL -> {
-                // Confirmation before pushing local collection to server after sanity check error
-                dialog
-                    .setPositiveButton(R.string.dialog_positive_replace) { _, _ ->
-                        syncAndDismissAllDialogFragments(ConflictResolution.FULL_UPLOAD)
-                    }.setNegativeButton(R.string.dialog_cancel) { _, _ -> }
-                    .create()
-            }
-
-            DIALOG_SYNC_SANITY_ERROR_CONFIRM_KEEP_REMOTE -> {
-                // Confirmation before overwriting local collection with server collection after sanity check error
-                dialog
-                    .setPositiveButton(R.string.dialog_positive_replace) { _, _ ->
-                        syncAndDismissAllDialogFragments(ConflictResolution.FULL_DOWNLOAD)
-                    }.setNegativeButton(R.string.dialog_cancel) { _, _ -> }
-                    .create()
-            }
-
-            DIALOG_MEDIA_SYNC_ERROR -> {
-                dialog
-                    .setPositiveButton(R.string.check_media) { _, _ ->
-                        requireSyncErrorDialogListener().mediaCheck()
-                        activity?.dismissAllDialogFragments()
-                    }.setNegativeButton(R.string.dialog_cancel) { _, _ -> }
-                    .create()
-            }
-
-            DIALOG_SYNC_CORRUPT_COLLECTION -> {
-                dialog
-                    .setPositiveButton(R.string.dialog_ok) { _, _ -> }
-                    .setNegativeButton(R.string.help) { _, _ ->
-                        requireContext().openUrl(R.string.repair_deck)
-                    }.setCancelable(false)
-                    .create()
-            }
-
-            DIALOG_SYNC_BASIC_CHECK_ERROR -> {
-                dialog
-                    .setPositiveButton(R.string.check_db) { _, _ ->
-                        activity?.dismissAllDialogFragments()
-                        requireSyncErrorDialogListener().integrityCheck()
-                    }.setNegativeButton(R.string.dialog_cancel) { _, _ -> }
-                    .create()
-            }
-
             DIALOG_COLLECTION_TOO_LARGE -> {
                 dialog
                     .setPositiveButton(R.string.check_db) { _, _ ->
@@ -197,15 +115,7 @@ class SyncErrorDialog : AsyncDialogFragment() {
                     )
 
                 DIALOG_SYNC_CONFLICT_RESOLUTION -> res().getString(R.string.sync_conflict_title_new)
-                DIALOG_CONNECTION_ERROR,
-                DIALOG_SYNC_SANITY_ERROR,
-                DIALOG_SYNC_SANITY_ERROR_CONFIRM_KEEP_LOCAL,
-                DIALOG_SYNC_SANITY_ERROR_CONFIRM_KEEP_REMOTE,
-                DIALOG_MEDIA_SYNC_ERROR,
-                DIALOG_SYNC_CORRUPT_COLLECTION,
-                DIALOG_SYNC_BASIC_CHECK_ERROR,
-                DIALOG_COLLECTION_TOO_LARGE,
-                -> res().getString(R.string.sync_error)
+                DIALOG_COLLECTION_TOO_LARGE -> res().getString(R.string.sync_error)
             }
 
     /**
@@ -223,46 +133,19 @@ class SyncErrorDialog : AsyncDialogFragment() {
             when (dialogType) {
                 Type.DIALOG_USER_NOT_LOGGED_IN_SYNC,
                 -> res().getString(R.string.login_create_account_message)
-                DIALOG_CONNECTION_ERROR,
-                -> res().getString(R.string.connection_error_message)
                 DIALOG_SYNC_CONFLICT_RESOLUTION -> res().getString(R.string.sync_conflict_message_new)
-                DIALOG_SYNC_CONFLICT_CONFIRM_KEEP_LOCAL, DIALOG_SYNC_SANITY_ERROR_CONFIRM_KEEP_LOCAL ->
+                DIALOG_SYNC_CONFLICT_CONFIRM_KEEP_LOCAL ->
                     res().getString(
                         R.string.sync_conflict_local_confirm_new,
                     )
 
-                DIALOG_SYNC_CONFLICT_CONFIRM_KEEP_REMOTE, DIALOG_SYNC_SANITY_ERROR_CONFIRM_KEEP_REMOTE ->
+                DIALOG_SYNC_CONFLICT_CONFIRM_KEEP_REMOTE ->
                     res().getString(
                         R.string.sync_conflict_remote_confirm_new,
                     )
 
-                DIALOG_SYNC_CORRUPT_COLLECTION -> {
-                    val syncMessage = requireArguments().getString(DIALOG_MESSAGE_KEY)
-                    val repairUrl = res().getString(R.string.repair_deck)
-                    val dialogMessage = res().getString(R.string.sync_corrupt_database, repairUrl)
-                    joinSyncMessages(dialogMessage, syncMessage)
-                }
-
                 else -> requireArguments().getString(DIALOG_MESSAGE_KEY)
             }
-
-    private fun joinSyncMessages(
-        dialogMessage: String?,
-        syncMessage: String?,
-    ): String? {
-        // If both strings have text, separate them by a new line, otherwise return whichever has text
-        return if (!dialogMessage.isNullOrEmpty() && !syncMessage.isNullOrEmpty()) {
-            """
-            $dialogMessage
-            
-            $syncMessage
-            """.trimIndent()
-        } else if (!dialogMessage.isNullOrEmpty()) {
-            dialogMessage
-        } else {
-            syncMessage
-        }
-    }
 
     /**
      * Get the message which is shown in notification bar when dialog fragment can't be shown
@@ -294,23 +177,11 @@ class SyncErrorDialog : AsyncDialogFragment() {
         @Deprecated("Replaced with Compose LoginToAnkiWebDialog")
         DIALOG_USER_NOT_LOGGED_IN_SYNC(0),
 
-        @Deprecated("Replaced with Compose NetworkErrorDialog")
-        DIALOG_CONNECTION_ERROR(1),
         DIALOG_SYNC_CONFLICT_RESOLUTION(2),
         DIALOG_SYNC_CONFLICT_CONFIRM_KEEP_LOCAL(
             3,
         ),
         DIALOG_SYNC_CONFLICT_CONFIRM_KEEP_REMOTE(4),
-        DIALOG_SYNC_SANITY_ERROR(5),
-        DIALOG_SYNC_SANITY_ERROR_CONFIRM_KEEP_LOCAL(
-            6,
-        ),
-        DIALOG_SYNC_SANITY_ERROR_CONFIRM_KEEP_REMOTE(7),
-        DIALOG_MEDIA_SYNC_ERROR(8),
-        DIALOG_SYNC_CORRUPT_COLLECTION(
-            9,
-        ),
-        DIALOG_SYNC_BASIC_CHECK_ERROR(10),
         DIALOG_COLLECTION_TOO_LARGE(12), ;
 
         companion object {

@@ -39,9 +39,6 @@
     <string name="sync_log_uploading_message">Sincronização completa do local</string>
     <string name="sync_database_acknowledge">Coleção sincronizada</string>
     <string name="col_synced_media_in_background">Coleção sincronizada. A sincronização de mídias está ocorrendo em segundo plano</string>
-    <string name="sync_corrupt_database">Seu banco de dados está corrompido. Por favor corrija-o antes de tentar novamente a sincronização.\n\nVeja %s para obter informações sobre como reparar o banco de dados.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_remote">Remota</string>
     <string name="one_way_sync_title" maxLength="41">Sincronização unidirecional</string>
     <string name="one_way_sync_confirmation">Sincronização unidirecional solicitada</string>
     <string name="full_sync_confirmation">A alteração solicitada exigirá um envio completo do banco de dados na próxima vez que você sincronizar sua coleção. Todas as revisões e demais alterações realizadas em outro dispositivo que ainda não foram sincronizadas aqui serão perdidas. Continuar?</string>

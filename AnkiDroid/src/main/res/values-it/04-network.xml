@@ -38,10 +38,6 @@
     <string name="sync_log_uploading_message">Sincronizzazione completa da locale</string>
     <string name="sync_database_acknowledge">Collezione sincronizzata</string>
     <string name="col_synced_media_in_background">La collezione è sincronizzata. I Media si stanno sincronizzando in background.</string>
-    <string name="sync_corrupt_database">Il tuo database è corrotto. Riparalo prima di provare nuovamente a sincronizzare.\n\nVedi %s per informazioni su come riparare il database.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Locale</string>
-    <string name="sync_sanity_remote">Remoto</string>
     <string name="one_way_sync_title" maxLength="41">Sincronizzazione unidirezionale</string>
     <string name="one_way_sync_confirmation">Richiesta sincronizzazione unidirezionale</string>
     <string name="full_sync_confirmation">La modifica richiesta provocherà il caricamento completo del database la prossima volta che sincronizzi la collezione. Se hai delle ripetizioni o degli altri cambiamenti in sospeso su un altro dispositivo che non sono ancora stati sincronizzati qui, andranno persi. Continuare?</string>

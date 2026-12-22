@@ -28,7 +28,6 @@
     <string name="sign_up">Hesabekî çêke</string>
     <string name="logged_as">Têketî wek</string>
     <!-- AndroidManifest.xml -->
-    <!-- Please run ‘Check database’ before syncing -->
     <!-- Deck Picker Sync Icon -->
     <string name="deckpreferences_title">Vebjiarkên bo</string>
     <string name="log_in">Têkeve</string>

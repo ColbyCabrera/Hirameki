@@ -39,10 +39,6 @@
     <string name="sync_log_uploading_message">ਸਥਾਨਕ ਤੋਂ ਪੂਰਾ ਸਿੰਕ</string>
     <string name="sync_database_acknowledge">ਸਮਕਾਲੀ ਸੰਗ੍ਰਹਿ</string>
     <string name="col_synced_media_in_background">ਸੰਗ੍ਰਹਿ ਸਿੰਕ ਕੀਤਾ ਗਿਆ। ਮੀਡੀਆ ਨੂੰ ਬੈਕਗ੍ਰਾਊਂਡ ਵਿੱਚ ਸਿੰਕ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ।</string>
-    <string name="sync_corrupt_database">ਤੁਹਾਡਾ ਡਾਟਾਬੇਸ ਭ੍ਰਿਸ਼ਟ ਹੈ। ਦੁਬਾਰਾ ਸਿੰਕ ਕਰਨ ਦੀ ਕੋਸ਼ਿਸ਼ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਕਿਰਪਾ ਕਰਕੇ ਇਸਨੂੰ ਠੀਕ ਕਰੋ।\n\nਆਪਣੇ ਡੇਟਾਬੇਸ ਦੀ ਮੁਰੰਮਤ ਕਰਨ ਬਾਰੇ ਜਾਣਕਾਰੀ ਲਈ %s ਦੇਖੋ।</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">ਸਥਾਨਕ</string>
-    <string name="sync_sanity_remote">ਰਿਮੋਟ</string>
     <string name="one_way_sync_title" maxLength="41">ਵਨ-ਵੇ ਸਿੰਕ</string>
     <string name="one_way_sync_confirmation">ਵਨ-ਵੇ ਸਿੰਕ ਦੀ ਬੇਨਤੀ ਕੀਤੀ ਗਈ</string>
     <!-- Deck Picker Sync Icon -->

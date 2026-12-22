@@ -19,8 +19,5 @@
     <string name="vague_error" comment="Network error dialog title">Flater</string>
     <!-- MyAccount.kt -->
     <!-- AndroidManifest.xml -->
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Lokaal</string>
-    <string name="sync_sanity_remote">Server</string>
     <!-- Deck Picker Sync Icon -->
 </resources>

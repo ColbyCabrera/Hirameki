@@ -38,9 +38,6 @@
     <string name="sync_log_uploading_message">Sincronització completa dels paquets locals</string>
     <string name="sync_database_acknowledge">Col·lecció sincronitzada</string>
     <string name="col_synced_media_in_background">La col·lecció està sincronitzada. Els mèdia s\'estan sincronitzant en segon pla.</string>
-    <string name="sync_corrupt_database">La base de dades està feta malbé. Corregiu-ho abans d\'intentar una nova sincronització.\n\nVeieu %s per a obtenir informació sobre com reparar la base de dades.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_remote">Remot</string>
     <string name="one_way_sync_title" maxLength="41">Sincronització en un sol sentit</string>
     <string name="one_way_sync_confirmation">S\'ha demanat sincronitzar en un sol sentit</string>
     <string name="full_sync_confirmation">El canvi sol·licitat requerirà una càrrega completa de la base de dades quan sincronitzeu la col·lecció. Si teniu revisions o altres canvis esperant a un altre dispositiu que encara no s\'han sincronitzat aquí encara, estaran perduts. Voleu continuar?</string>

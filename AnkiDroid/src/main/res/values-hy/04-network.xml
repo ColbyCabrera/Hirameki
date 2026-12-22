@@ -29,9 +29,6 @@
     <string name="sign_in">Մուտք&#8230;</string>
     <!-- AndroidManifest.xml -->
     <string name="sync_title">Համաժամացում</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Սարքի</string>
-    <string name="sync_sanity_remote">Հեռակա</string>
     <!-- Deck Picker Sync Icon -->
     <string name="sync_menu_title_no_account">Համաժամացում (մուտք)</string>
     <string name="log_in">Մուտք գործել</string>

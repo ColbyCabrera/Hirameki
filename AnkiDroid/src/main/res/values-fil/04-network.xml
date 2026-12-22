@@ -35,9 +35,6 @@
     <string name="sync_title">Pag-synchronize</string>
     <string name="sync_log_uploading_message">Buong pag-sync mula sa lokal</string>
     <string name="sync_database_acknowledge">Nai-sync na ang mga koleksyon</string>
-    <string name="sync_corrupt_database">Ang iyong database ay sira. Mangyaring ayusin ito bago muling subukan na i-sync.\n\n Tingnan ang %s para sa impormasyon tungkol sa pag-aayos ng iyong database.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Lokal</string>
     <string name="one_way_sync_title" maxLength="41">Isang-daanang pag-sync</string>
     <string name="one_way_sync_confirmation">Hiniling ang isang-daanang pag-sync</string>
     <string name="full_sync_confirmation">Ang hiniling na pagbabago ay mangangailangan ng isang buong pag-upload ng database kapag susunod mong i-synchronize ang iyong koleksyon. Kung mayroon kang mga review o iba pang mga pagbabago na naghihintay sa iba pang mga device na hindi pa naka-synchronize dito, mawawala ang mga ito. Magpatuloy?</string>

@@ -39,10 +39,6 @@
     <string name="sync_log_uploading_message">Fullständig synkronisering från lokal sida</string>
     <string name="sync_database_acknowledge">Samling synkroniserad</string>
     <string name="col_synced_media_in_background">Samlingen synkroniserades. Media synkroniseras i bakgrunden.</string>
-    <string name="sync_corrupt_database">Din databas är korrupt. Var vänlig och åtgärda detta innan du försöker synkronisera igen.\n\nSe %s för mer information om att reparera din databas.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Lokal</string>
-    <string name="sync_sanity_remote">Server</string>
     <string name="one_way_sync_title" maxLength="41">Envägssynkning</string>
     <string name="one_way_sync_confirmation">Envägssynkning begärd</string>
     <string name="full_sync_confirmation">Den önskade förändringen kommer att kräva en full uppladdning av databasen vid nästa synkronisering av din samling. Om du har recensioner eller andra förändringar som väntar på en annan enhet som inte har synkroniserats här ännu, så kommer de att förloras. Vill du fortsätta?</string>

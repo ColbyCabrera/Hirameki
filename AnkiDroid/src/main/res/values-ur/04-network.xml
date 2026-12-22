@@ -37,10 +37,6 @@
     <string name="sync_title">ہم وقت سازی</string>
     <string name="sync_log_uploading_message">مقامی سے مکمل مطابقت پذیری۔</string>
     <string name="sync_database_acknowledge">مجموعہ مطابقت پذیر</string>
-    <string name="sync_corrupt_database">آپ کا ڈیٹا بیس کرپٹ ہے۔ براہ کرم مطابقت پذیری کی دوبارہ کوشش کرنے سے پہلے اسے ٹھیک کریں۔\n\nاپنے ڈیٹا بیس کی مرمت کے بارے میں معلومات کے لیے %s دیکھیں۔</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">مقامی</string>
-    <string name="sync_sanity_remote">ریموٹ</string>
     <string name="full_sync_confirmation">درخواست کردہ تبدیلی کے لیے ڈیٹابیس کے مکمل اپ لوڈ کی ضرورت ہوگی جب آپ اگلی بار اپنے مجموعہ کو ہم آہنگ کریں گے۔ اگر آپ کے پاس کسی دوسرے آلے پر جائزے یا دیگر تبدیلیاں ہیں جو ابھی تک یہاں مطابقت پذیر نہیں ہوئی ہیں، تو وہ ضائع ہو جائیں گی۔ جاری رہے؟</string>
     <!-- Deck Picker Sync Icon -->
     <string name="sync_menu_title_no_account">مطابقت پذیری (لاگ ان)</string>

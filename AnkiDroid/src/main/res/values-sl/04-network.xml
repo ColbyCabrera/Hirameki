@@ -36,10 +36,6 @@
     <string name="sync_title">Sinhronizacija</string>
     <string name="sync_log_uploading_message">Polna sin. iz lokalne pom. naprave</string>
     <string name="sync_database_acknowledge">Zbirka sinhronizirana</string>
-    <string name="sync_corrupt_database">Vaša podatkovna zbirka je pokvarjena. Pred ponovnim poizkusom sinhronizacije jo popravite.\n\nZa informacije o popravljanju podatkovne zbirke glejte %s.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Lokalno</string>
-    <string name="sync_sanity_remote">Oddaljeno</string>
     <string name="full_sync_confirmation">Zahtevana sprememba bo potrebovala poln prejem podatkovne zbirke ob naslednji sinhronizaciji zbirke. Če imate čakajoče preglede ali druge spremembe na drugi napravi, ki še niso bile sinhronizirane, bodo izgubljene. Nadaljuj?</string>
     <!-- Deck Picker Sync Icon -->
     <string name="deckpreferences_title">Možnosti za XXX</string>

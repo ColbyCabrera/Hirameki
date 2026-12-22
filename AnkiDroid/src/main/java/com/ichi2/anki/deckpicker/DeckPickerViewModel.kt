@@ -845,43 +845,36 @@ class DeckPickerViewModel :
 
                 launchRefreshSyncState()
 
-                // Backend returns studiedToday() with newlines for HTML formatting,so we replace them with spaces.
-                val studiedToday =
-                    withOpenColOrNull { sched.studiedToday().replace("\n", " ") }
-                        ?: return@launch
-
-                ensureActive()
-                flowOfStudiedTodayStats.value = studiedToday
-
-                val timeUntilNextDay =
+                // Read together, so the refresh only queues for the collection twice
+                val dayState =
                     withOpenColOrNull {
-                        calculateTimeUntilNextDay(sched)
+                        DayState(
+                            // Backend returns studiedToday() with newlines for HTML formatting, so we replace them with spaces.
+                            studiedToday = sched.studiedToday().replace("\n", " "),
+                            timeUntilNextDay = calculateTimeUntilNextDay(sched),
+                            schedulerVersion = config.get("schedVer") as? Long ?: 1L,
+                            currentDeckId = decks.current().id,
+                        )
                     } ?: return@launch
                 ensureActive()
-                _flowOfTimeUntilNextDay.value = timeUntilNextDay
+
+                flowOfStudiedTodayStats.value = dayState.studiedToday
+                _flowOfTimeUntilNextDay.value = dayState.timeUntilNextDay
 
                 /**
                  * Checks the current scheduler version and prompts the upgrade dialog if using the legacy version.
                  * Ensures the dialog is only shown once per collection load, even if [updateDeckList()] is called multiple times.
                  */
-                val currentSchedulerVersion =
-                    withOpenColOrNull { config.get("schedVer") as? Long ?: 1L }
-                        ?: return@launch
-
-                ensureActive()
-
-                if (currentSchedulerVersion == 1L && schedulerUpgradeDialogShownForVersion != 1L) {
+                if (dayState.schedulerVersion == 1L && schedulerUpgradeDialogShownForVersion != 1L) {
                     schedulerUpgradeDialogShownForVersion = 1L
                     flowOfPromptUserToUpdateScheduler.emit(Unit)
                 } else {
-                    schedulerUpgradeDialogShownForVersion = currentSchedulerVersion
+                    schedulerUpgradeDialogShownForVersion = dayState.schedulerVersion
                 }
 
                 // TODO: This is in the wrong place
                 // current deck may have changed
-                val currentDeckId = withOpenColOrNull { decks.current().id } ?: return@launch
-                ensureActive()
-                focusedDeck = currentDeckId
+                focusedDeck = dayState.currentDeckId
 
                 flowOfUndoUpdated.emit(Unit)
 
@@ -890,6 +883,14 @@ class DeckPickerViewModel :
         this.loadDeckCounts = loadDeckCounts
         return loadDeckCounts
     }
+
+    /** Collection state read by [reloadDeckCounts] once the deck list has been published */
+    private data class DayState(
+        val studiedToday: String,
+        val timeUntilNextDay: Long,
+        val schedulerVersion: Long,
+        val currentDeckId: DeckId,
+    )
 
     private fun launchRefreshSyncState(): Job {
         refreshSyncStateJob?.takeIf { it.isActive }?.let { return it }

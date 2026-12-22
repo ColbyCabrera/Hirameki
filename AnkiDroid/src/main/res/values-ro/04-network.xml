@@ -37,8 +37,6 @@
     <string name="sync_title">Sincronizare</string>
     <string name="sync_log_uploading_message">Sincronizare completă din local</string>
     <string name="sync_database_acknowledge">Colecție sincronizată</string>
-    <string name="sync_corrupt_database">Baza de date este coruptă. Vă rugăm să o refaceți înainte de a încerca din nou să sincronizați.\n\nVedeți %s pentru informații despre repararea bazei de date.</string>
-    <!-- Please run ‘Check database’ before syncing -->
     <string name="full_sync_confirmation">Schimbarea solicitată va necesita încărcarea completă a bazei de date la următoarea sincronizare a colecției. Dacă aveţi recenzii sau alte modificări care aşteaptă pe un alt dispozitiv care nu a fost încă sincronizat aici, acestea vor fi pierdute. Continuaţi?</string>
     <!-- Deck Picker Sync Icon -->
     <string name="sync_menu_title_no_account">Sincronizare (autentificare)</string>

@@ -39,10 +39,6 @@
     <string name="sync_log_uploading_message">Qurilmadan töliq sinxronizatsiya</string>
     <string name="sync_database_acknowledge">Kolleksiya sinxronlandi</string>
     <string name="col_synced_media_in_background">Kolleksiya sinxronlandi. Media fayllar orqa fonda sinxronlanmoqda.</string>
-    <string name="sync_corrupt_database">Maʼlumotlar bazangiz buzilgan. Iltimos, sinxronlaşdan oldin uni tuzating.\n\nMaʼlumotlar bazasini tuzatiş haqida maʼlumot oliş uçun %s sahifasiga öting.</string>
-    <!-- Please run ‘Check database’ before syncing -->
-    <string name="sync_sanity_local">Mahalliy</string>
-    <string name="sync_sanity_remote">Masofaviy</string>
     <string name="one_way_sync_title" maxLength="41">Bir tomonlama sinxronlaş</string>
     <string name="one_way_sync_confirmation">Bir tomonlama sinxronlaş söraldi</string>
     <string name="full_sync_confirmation">Söralgan özgartiriş kolleksiyangizni keyingi sinxronlaşda maʼlumotlar bazasini töliq yuklaşni talab qiladi. Agar boşqa qurilmangizda takrorlaşlar yoki boşqa özgarişlar bölsa va bu qurilma bilan sinxronlanmagan bölsa, ular yöqoladi. Davom ettirilsinmi?</string>

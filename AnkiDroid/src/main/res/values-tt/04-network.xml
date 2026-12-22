@@ -23,7 +23,6 @@
     <string name="password">Парол</string>
     <string name="sign_up">Теркәлү</string>
     <!-- AndroidManifest.xml -->
-    <!-- Please run ‘Check database’ before syncing -->
     <!-- Deck Picker Sync Icon -->
     <string name="deckpreferences_title">XXX көйләүләрдә</string>
     <string name="log_in">Керү</string>

@@ -62,6 +62,7 @@ import com.ichi2.anki.CardBrowser
 import com.ichi2.anki.ConflictResolution
 import com.ichi2.anki.R
 import com.ichi2.anki.SyncIconState
+import com.ichi2.anki.browser.CardBrowserActionHandler
 import com.ichi2.anki.browser.CardBrowserViewModel
 import com.ichi2.anki.deckpicker.DeckPickerComposeEffect
 import com.ichi2.anki.deckpicker.DeckPickerViewModel
@@ -197,14 +198,17 @@ internal fun selectedNavigationItemForRoute(
  * This owns the navigation graph for the deck picker, tablet card browser, statistics/help flows,
  * and note-type management screen while delegating business state to [DeckPickerViewModel].
  *
+ * @param cardBrowserViewModel Provides the tablet card browser's view model. Only invoked once
+ * [CardBrowserScreen] is composed: creating the view model starts a card search.
+ * @param actionHandler Provides the tablet card browser's actions, under the same conditions.
  * @param fragmented Whether the deck picker is currently shown in the split tablet layout.
  */
 @Composable
 fun DeckPickerNavHost(
     navigator: Navigator,
     viewModel: DeckPickerViewModel,
-    cardBrowserViewModel: CardBrowserViewModel,
-    actionHandler: com.ichi2.anki.browser.CardBrowserActionHandler,
+    cardBrowserViewModel: () -> CardBrowserViewModel,
+    actionHandler: () -> CardBrowserActionHandler,
     fragmented: Boolean,
     onLaunchIntent: (Intent) -> Unit,
     onAddNote: () -> Unit,
@@ -343,8 +347,8 @@ fun DeckPickerNavHost(
 
             entry<CardBrowserScreen> {
                 DeckPickerTabletCardBrowser(
-                    cardBrowserViewModel = currentCardBrowserViewModel,
-                    actionHandler = currentActionHandler,
+                    cardBrowserViewModel = currentCardBrowserViewModel(),
+                    actionHandler = currentActionHandler(),
                     onNavigateToDecks = { currentNavigator.navigate(DeckPickerScreen, resetToRoot = true) },
                     onAddFilteredDeck = currentOnAddFilteredDeck,
                     onAddNote = currentOnAddNote,
