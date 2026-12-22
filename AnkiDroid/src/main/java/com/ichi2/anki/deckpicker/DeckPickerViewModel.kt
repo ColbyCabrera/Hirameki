@@ -62,6 +62,7 @@ import com.ichi2.anki.observability.ChangeManager.notifySubscribersAllValuesChan
 import com.ichi2.anki.observability.undoableOp
 import com.ichi2.anki.pages.DeckOptionsDestination
 import com.ichi2.anki.performBackupInBackground
+import com.ichi2.anki.savedSyncAuth
 import com.ichi2.anki.setLastSyncTimeToNow
 import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.shouldFetchMedia
@@ -1247,6 +1248,13 @@ class DeckPickerViewModel(
         // A sync or prompt may have started during the request
         if (syncPhase.value !is SyncPhase.Idle) {
             Timber.d("autoSync: sync phase changed to %s", syncPhase.value)
+            return false
+        }
+
+        // The user may have logged out or switched accounts while awaiting status
+        val currentAuth = if (isLoggedIn()) savedSyncAuth() else null
+        if (currentAuth == null || currentAuth.hkey != auth.hkey || currentAuth.endpoint != auth.endpoint) {
+            Timber.d("autoSync: account changed during status check")
             return false
         }
 

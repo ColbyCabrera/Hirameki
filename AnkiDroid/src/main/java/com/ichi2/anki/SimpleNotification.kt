@@ -20,12 +20,14 @@ internal const val SIMPLE_NOTIFICATION_ID = 0
 /**
  * Shows a notification which opens the [DeckPicker] when tapped.
  *
- * Replaces the previous simple notification, and is dismissed when an [AnkiActivity] is resumed.
+ * Replaces any previous notification with the same [notificationId]. Notifications using
+ * [SIMPLE_NOTIFICATION_ID] are also dismissed when an [AnkiActivity] is resumed.
  */
 fun Context.showSimpleNotification(
     title: String,
     message: String?,
     channel: Channel,
+    notificationId: Int = SIMPLE_NOTIFICATION_ID,
 ) {
     // Use the title as the ticker unless the title is simply "AnkiDroid"
     val ticker: String? =
@@ -47,6 +49,7 @@ fun Context.showSimpleNotification(
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setTicker(ticker)
+            .setAutoCancel(true)
     configureLegacyNotificationSettings(builder)
     // Creates an explicit intent for an Activity in your app
     val resultIntent = Intent(this, DeckPicker::class.java)
@@ -62,7 +65,7 @@ fun Context.showSimpleNotification(
     builder.setContentIntent(resultPendingIntent)
     val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     // mId allows you to update the notification later on.
-    notificationManager.notify(SIMPLE_NOTIFICATION_ID, builder.build())
+    notificationManager.notify(notificationId, builder.build())
 }
 
 @LegacyNotifications("Delete once review reminders are stable, these are configurable from OS settings")

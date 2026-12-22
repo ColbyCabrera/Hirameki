@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.ichi2.anki.common.time.TimeManager
+import com.ichi2.anki.notifications.NotificationId
 import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.worker.SyncWorker
 import com.ichi2.anki.worker.UniqueWorkNames
@@ -123,7 +124,8 @@ class IntentHandlerSyncTest : RobolectricTest() {
 
     private val notificationText: String?
         get() {
-            val notification = shadowOf(notificationManager).getNotification(SIMPLE_NOTIFICATION_ID) ?: return null
+            assertNull(shadowOf(notificationManager).getNotification(SIMPLE_NOTIFICATION_ID))
+            val notification = shadowOf(notificationManager).getNotification(NotificationId.SYNC_ERROR) ?: return null
             assertEquals(getResourceString(R.string.sync_error), notification.extras.getString(Notification.EXTRA_TITLE))
             return assertNotNull(notification.extras.getCharSequence(Notification.EXTRA_TEXT)).toString()
         }

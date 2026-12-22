@@ -4,11 +4,15 @@
 package com.ichi2.anki
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import anki.backend.backendError
 import anki.sync.SyncAuth
 import anki.sync.SyncLoginRequest
 import anki.sync.syncAuth
 import com.ichi2.anki.settings.Prefs
+import com.ichi2.anki.worker.SyncWorker
+import com.ichi2.anki.worker.UniqueWorkNames
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -164,6 +168,33 @@ class MyAccountViewModelTest : RobolectricTest() {
 
         assertFalse(viewModel.state.value.isLoginLoading)
         assertEquals(LoginError.StringResource(R.string.login_error_network), viewModel.state.value.loginError)
+    }
+
+    @Test
+    fun `logout cancels queued SyncWorker`() {
+        Prefs.hkey = "old-hkey"
+        Prefs.allowSyncOnMeteredConnections = false
+        SyncWorker.start(targetContext, syncAuth { hkey = "old-hkey" }, syncMedia = false)
+        val workManager = WorkManager.getInstance(targetContext)
+        val enqueuedState =
+            workManager
+                .getWorkInfosForUniqueWork(UniqueWorkNames.SYNC)
+                .get()
+                .single()
+                .state
+        assertEquals(WorkInfo.State.ENQUEUED, enqueuedState)
+
+        viewModel.logout()
+        advanceRobolectricLooperUntil { Prefs.hkey == null }
+
+        assertNull(Prefs.hkey)
+        val cancelledState =
+            workManager
+                .getWorkInfosForUniqueWork(UniqueWorkNames.SYNC)
+                .get()
+                .single()
+                .state
+        assertEquals(WorkInfo.State.CANCELLED, cancelledState)
     }
 
     /** The login waits for its abort watcher, which is on a real dispatcher */
