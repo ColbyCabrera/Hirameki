@@ -164,6 +164,7 @@ fun updateLogin(
 ) {
     Prefs.username = username
     Prefs.hkey = hkey
+    SyncBackend.clearStatusFailureBackoff()
 }
 
 fun cancelSync(backend: Backend) {
@@ -182,14 +183,22 @@ private suspend fun handleNormalSync(
     val backend = CollectionManager.getBackend()
 
     val hasChanges =
-        try {
-            withContext(Dispatchers.IO) {
-                val status = backend.syncStatus(auth)
-                status.required != SyncStatusResponse.Required.NO_CHANGES
+        when (
+            val statusResult =
+                SyncBackend.status(
+                    auth = auth,
+                    respectFailureBackoff = false,
+                    dispatcher = Dispatchers.IO,
+                )
+        ) {
+            is SyncStatusResult.Success -> statusResult.response.required != SyncStatusResponse.Required.NO_CHANGES
+            SyncStatusResult.SkippedSyncActive,
+            SyncStatusResult.SkippedFailureBackoff,
+            -> true
+            is SyncStatusResult.Failed -> {
+                Timber.e(statusResult.error, "Failed to get sync status")
+                true
             }
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to get sync status")
-            true
         }
     val showDialog =
         hasChanges ||
@@ -224,7 +233,9 @@ private suspend fun handleNormalSync(
     val output =
         try {
             withCol {
-                syncCollection(auth2, syncMedia = false) // media is synced by SyncMediaWorker
+                SyncBackend.trackActiveSync {
+                    syncCollection(auth2, syncMedia = false) // media is synced by SyncMediaWorker
+                }
             }
         } finally {
             syncJob?.cancel()
@@ -328,7 +339,9 @@ private suspend fun handleDownload(
                     waitForCompletion = true,
                 )
                 close(downgrade = false, forFullSync = true)
-                fullUploadOrDownload(auth, upload = false, serverUsn = mediaUsn)
+                SyncBackend.trackActiveSync {
+                    fullUploadOrDownload(auth, upload = false, serverUsn = mediaUsn)
+                }
             } finally {
                 reopen(afterFullSync = true)
             }
@@ -357,7 +370,9 @@ private suspend fun handleUpload(
         withCol {
             close(downgrade = false, forFullSync = true)
             try {
-                fullUploadOrDownload(auth, upload = true, serverUsn = mediaUsn)
+                SyncBackend.trackActiveSync {
+                    fullUploadOrDownload(auth, upload = true, serverUsn = mediaUsn)
+                }
             } finally {
                 reopen(afterFullSync = true)
             }
@@ -449,4 +464,5 @@ suspend fun DeckPicker.showSyncLogMessage(
 
 fun setLastSyncTimeToNow() {
     Prefs.lastSyncTime = TimeManager.time.intTimeMS()
+    SyncBackend.clearStatusFailureBackoff()
 }

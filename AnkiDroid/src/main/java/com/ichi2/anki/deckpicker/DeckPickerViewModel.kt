@@ -14,16 +14,18 @@ import anki.decks.SetDeckCollapsedRequest
 import anki.i18n.GeneratedTranslations
 import anki.sync.SyncStatusResponse
 import com.ichi2.anki.CardBrowser
-import com.ichi2.anki.CollectionManager
 import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.CollectionManager.withCol
+import com.ichi2.anki.CollectionManager.withOpenColOrNull
 import com.ichi2.anki.ConflictResolution
 import com.ichi2.anki.DeckPicker
 import com.ichi2.anki.InitialActivity
 import com.ichi2.anki.OnErrorListener
 import com.ichi2.anki.PermissionSet
 import com.ichi2.anki.R
+import com.ichi2.anki.SyncBackend
 import com.ichi2.anki.SyncIconState
+import com.ichi2.anki.SyncStatusResult
 import com.ichi2.anki.common.time.TimeManager
 import com.ichi2.anki.configureRenderingMode
 import com.ichi2.anki.deckpicker.compose.StudyOptionsData
@@ -31,7 +33,6 @@ import com.ichi2.anki.dialogs.compose.DeckDialogType
 import com.ichi2.anki.ioDispatcher
 import com.ichi2.anki.launchCatchingIO
 import com.ichi2.anki.libanki.CardId
-import com.ichi2.anki.libanki.Collection
 import com.ichi2.anki.libanki.Consts
 import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.libanki.Decks
@@ -65,7 +66,6 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import net.ankiweb.rsdroid.RustCleanup
 import net.ankiweb.rsdroid.exceptions.BackendDeckIsFilteredException
 import net.ankiweb.rsdroid.exceptions.BackendNetworkException
@@ -81,6 +81,15 @@ class DeckPickerViewModel :
 
     /** Media choice for a metered confirmation waiting for a resumed activity to show it. */
     var deferredMeteredSyncMedia: Boolean? = null
+
+    /** Set once [DeckPicker]'s startup sequence reaches post-startup hooks (`onFinishedStartup`). */
+    var hasCompletedStartup: Boolean = false
+
+    /**
+     * Timestamp (ms) of the last automatic sync attempt, separate from [Prefs.lastSyncTime]
+     * (which tracks successful syncs for the 7-day backup prompt).
+     */
+    var lastAutoSyncAttemptMs: Long = 0L
 
     val flowOfStartupResponse = MutableStateFlow<StartupResponse?>(null)
 
@@ -361,6 +370,8 @@ class DeckPickerViewModel :
 
     var loadDeckCounts: Job? = null
         private set
+
+    private var refreshSyncStateJob: Job? = null
 
     /**
      * Tracks the scheduler version for which the upgrade dialog was last shown,
@@ -799,50 +810,53 @@ class DeckPickerViewModel :
      * This method also triggers an update for the widget to reflect the newly calculated counts.
      */
     @RustCleanup("backup with 5 minute timer, instead of deck list refresh")
-    fun updateDeckList(): Job? {
-        if (!CollectionManager.isOpenUnsafe()) {
-            return null
-        }
-        if (Build.FINGERPRINT != "robolectric") {
-            // uses user's desktop settings to determine whether a backup
-            // actually happens
-            launchCatchingIO { performBackupInBackground() }
-        }
+    fun updateDeckList(): Job {
         Timber.d("updateDeckList")
-        return reloadDeckCounts()
+        return reloadDeckCounts(triggerBackup = true)
     }
 
-    fun reloadDeckCounts(): Job {
+    fun reloadDeckCounts(triggerBackup: Boolean = false): Job {
         loadDeckCounts?.cancel()
         val loadDeckCounts =
             viewModelScope.launch {
                 Timber.d("Refreshing deck list")
                 // published inside the collection call, so a tree read before a collapse can't be shown after it
-                withCol {
-                    val buriedDecks =
-                        db
-                            .queryLongList(
-                                "SELECT DISTINCT did FROM cards WHERE queue IN (${SiblingBuried.code}, ${ManuallyBuried.code})",
-                            ).toSet()
-                    dueTree = sched.deckDueTree()
-                    flowOfCollectionHasNoCards.value = isEmpty
-                    flowOfBuriedDecks.value = buriedDecks
-                }
+                val loaded =
+                    withOpenColOrNull {
+                        val buriedDecks =
+                            db
+                                .queryLongList(
+                                    "SELECT DISTINCT did FROM cards WHERE queue IN (${SiblingBuried.code}, ${ManuallyBuried.code})",
+                                ).toSet()
+                        dueTree = sched.deckDueTree()
+                        flowOfCollectionHasNoCards.value = isEmpty
+                        flowOfBuriedDecks.value = buriedDecks
+                        true
+                    } ?: return@launch
 
+                check(loaded)
                 ensureActive()
 
-                launch { refreshSyncState() }
+                if (triggerBackup && Build.FINGERPRINT != "robolectric") {
+                    // uses user's desktop settings to determine whether a backup
+                    // actually happens
+                    launchCatchingIO { performBackupInBackground() }
+                }
+
+                launchRefreshSyncState()
 
                 // Backend returns studiedToday() with newlines for HTML formatting,so we replace them with spaces.
-                val studiedToday = withCol { sched.studiedToday().replace("\n", " ") }
+                val studiedToday =
+                    withOpenColOrNull { sched.studiedToday().replace("\n", " ") }
+                        ?: return@launch
 
                 ensureActive()
                 flowOfStudiedTodayStats.value = studiedToday
 
                 val timeUntilNextDay =
-                    withCol {
+                    withOpenColOrNull {
                         calculateTimeUntilNextDay(sched)
-                    }
+                    } ?: return@launch
                 ensureActive()
                 _flowOfTimeUntilNextDay.value = timeUntilNextDay
 
@@ -850,7 +864,9 @@ class DeckPickerViewModel :
                  * Checks the current scheduler version and prompts the upgrade dialog if using the legacy version.
                  * Ensures the dialog is only shown once per collection load, even if [updateDeckList()] is called multiple times.
                  */
-                val currentSchedulerVersion = withCol { config.get("schedVer") as? Long ?: 1L }
+                val currentSchedulerVersion =
+                    withOpenColOrNull { config.get("schedVer") as? Long ?: 1L }
+                        ?: return@launch
 
                 ensureActive()
 
@@ -863,7 +879,7 @@ class DeckPickerViewModel :
 
                 // TODO: This is in the wrong place
                 // current deck may have changed
-                val currentDeckId = withCol { decks.current().id }
+                val currentDeckId = withOpenColOrNull { decks.current().id } ?: return@launch
                 ensureActive()
                 focusedDeck = currentDeckId
 
@@ -875,38 +891,48 @@ class DeckPickerViewModel :
         return loadDeckCounts
     }
 
-    suspend fun refreshSyncState() {
-        _syncState.value =
-            withContext(ioDispatcher) {
-                withCol { fetchSyncIconState() }
-            }
+    private fun launchRefreshSyncState(): Job {
+        refreshSyncStateJob?.takeIf { it.isActive }?.let { return it }
+        return viewModelScope
+            .launch {
+                refreshSyncState()
+            }.also { refreshSyncStateJob = it }
     }
 
-    private fun Collection.fetchSyncIconState(): SyncIconState {
+    suspend fun refreshSyncState() {
+        fetchSyncIconState()?.let { _syncState.value = it }
+    }
+
+    private suspend fun fetchSyncIconState(): SyncIconState? {
         if (!Prefs.displaySyncStatus) return SyncIconState.Normal
         val auth = syncAuth() ?: return SyncIconState.NotLoggedIn
-        return try {
-            // Use CollectionManager to ensure that this doesn't block 'deck count' tasks
-            // throws if a .colpkg import or similar occurs just before this call
-            val output = backend.syncStatus(auth)
-            if (output.hasNewEndpoint() && output.newEndpoint.isNotEmpty()) {
-                Prefs.currentSyncUri = output.newEndpoint
-            }
-            val required = output.required
-            when (required) {
-                SyncStatusResponse.Required.NO_CHANGES -> SyncIconState.Normal
-                SyncStatusResponse.Required.NORMAL_SYNC -> SyncIconState.PendingChanges
-                SyncStatusResponse.Required.FULL_SYNC -> SyncIconState.OneWay
-                SyncStatusResponse.Required.UNRECOGNIZED, null -> {
-                    Timber.w("Unexpected sync status response: %s. Defaulting to Normal.", required)
-                    SyncIconState.Normal
+        return when (val result = SyncBackend.status(auth, respectFailureBackoff = true, dispatcher = ioDispatcher)) {
+            is SyncStatusResult.Success -> {
+                val output = result.response
+                if (output.hasNewEndpoint() && output.newEndpoint.isNotEmpty()) {
+                    Prefs.currentSyncUri = output.newEndpoint
+                }
+                when (val required = output.required) {
+                    SyncStatusResponse.Required.NO_CHANGES -> SyncIconState.Normal
+                    SyncStatusResponse.Required.NORMAL_SYNC -> SyncIconState.PendingChanges
+                    SyncStatusResponse.Required.FULL_SYNC -> SyncIconState.OneWay
+                    SyncStatusResponse.Required.UNRECOGNIZED, null -> {
+                        Timber.w("Unexpected sync status response: %s. Defaulting to Normal.", required)
+                        SyncIconState.Normal
+                    }
                 }
             }
-        } catch (_: BackendNetworkException) {
-            SyncIconState.Normal
-        } catch (e: Exception) {
-            Timber.d(e, "error obtaining sync status: collection likely closed")
-            SyncIconState.Normal
+
+            SyncStatusResult.SkippedSyncActive,
+            SyncStatusResult.SkippedFailureBackoff,
+            -> null
+
+            is SyncStatusResult.Failed -> {
+                if (result.error !is BackendNetworkException) {
+                    Timber.d(result.error, "error obtaining sync status: collection likely closed")
+                }
+                SyncIconState.Normal
+            }
         }
     }
 
@@ -963,6 +989,7 @@ class DeckPickerViewModel :
      * @see flowOfStartupResponse
      */
     fun handleStartup(environment: AnkiDroidEnvironment) {
+        hasCompletedStartup = false
         if (!environment.hasRequiredPermissions()) {
             Timber.i("${this.javaClass.simpleName}: postponing startup code - permission screen shown")
             flowOfStartupResponse.value =
