@@ -141,18 +141,8 @@ class CollectionQueueAnrTest : RobolectricTest() {
     }
 
     @Test
-    fun `template editor loads once the queue is free`() {
-        assertTemplateEditorLoads()
-    }
-
-    @Test
     @Config(qualifiers = "xlarge")
     fun `template editor with previewer loads once the queue is free`() {
-        val editor = assertTemplateEditorLoads()
-        advanceRobolectricLooperUntil { editor.supportFragmentManager.findFragmentById(R.id.fragment_container) != null }
-    }
-
-    private fun assertTemplateEditorLoads(): CardTemplateEditor {
         val controller = buildTemplateEditor()
         val editor = controller.get()
         whileQueueIsHeld {
@@ -161,7 +151,7 @@ class CollectionQueueAnrTest : RobolectricTest() {
         }
         advanceRobolectricLooperUntil { editor.currentFragment != null }
         assertEquals(2, editor.viewPager.adapter!!.itemCount)
-        return editor
+        advanceRobolectricLooperUntil { editor.supportFragmentManager.findFragmentById(R.id.fragment_container) != null }
     }
 
     @Test

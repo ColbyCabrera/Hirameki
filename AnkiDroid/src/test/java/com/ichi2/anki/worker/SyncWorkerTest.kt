@@ -26,6 +26,7 @@ import com.ichi2.anki.RobolectricTest
 import com.ichi2.anki.notifications.NotificationId
 import com.ichi2.anki.observability.ChangeManager
 import com.ichi2.anki.settings.Prefs
+import com.ichi2.anki.settings.enums.ShouldFetchMedia
 import com.ichi2.utils.NetworkUtils
 import com.ichi2.utils.Permissions
 import io.mockk.every
@@ -111,6 +112,26 @@ class SyncWorkerTest : RobolectricTest() {
 
         assertEquals(Result.success(), doWork(syncMedia = true))
 
+        assertEquals(1, workInfos(UniqueWorkNames.SYNC_MEDIA).size)
+    }
+
+    @Test
+    fun `deferred media policy is evaluated when worker runs`() {
+        editPreferences {
+            putString(
+                getResourceString(R.string.sync_fetch_media_key),
+                getResourceString(ShouldFetchMedia.ONLY_UNMETERED.entryResId),
+            )
+        }
+        Prefs.allowSyncOnMeteredConnections = true
+        mockResponse(ChangesRequired.NO_CHANGES)
+
+        every { NetworkUtils.isActiveNetworkMetered() } returns true
+        assertEquals(Result.success(), doWork(syncMedia = null))
+        assertEquals(0, workInfos(UniqueWorkNames.SYNC_MEDIA).size)
+
+        every { NetworkUtils.isActiveNetworkMetered() } returns false
+        assertEquals(Result.success(), doWork(syncMedia = null))
         assertEquals(1, workInfos(UniqueWorkNames.SYNC_MEDIA).size)
     }
 
@@ -252,12 +273,19 @@ class SyncWorkerTest : RobolectricTest() {
         every { backend.syncCollection(any(), any()) } returns response
     }
 
-    private fun worker(syncMedia: Boolean = false) =
-        TestListenableWorkerBuilder<SyncWorker>(targetContext)
-            .setInputData(workDataOf("hkey" to "hkey", "endpoint" to "https://example.com", "syncMedia" to syncMedia))
+    private fun worker(syncMedia: Boolean? = false): SyncWorker {
+        val pairs =
+            buildList {
+                add("hkey" to "hkey")
+                add("endpoint" to "https://example.com")
+                syncMedia?.let { add("syncMedia" to it) }
+            }.toTypedArray()
+        return TestListenableWorkerBuilder<SyncWorker>(targetContext)
+            .setInputData(workDataOf(*pairs))
             .build()
+    }
 
-    private fun doWork(syncMedia: Boolean = false) = runBlocking { worker(syncMedia).doWork() }
+    private fun doWork(syncMedia: Boolean? = false) = runBlocking { worker(syncMedia).doWork() }
 
     private fun workInfos(name: String) = WorkManager.getInstance(targetContext).getWorkInfosForUniqueWork(name).get()
 

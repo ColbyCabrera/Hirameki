@@ -170,24 +170,31 @@ object SyncBackend {
         val backend = withContext(Dispatchers.IO) { CollectionManager.getBackend() }
         runAbortableSyncOp(backend) {
             val syncOp = this
-            withCol {
-                // the caller may have been cancelled while waiting for the queue
-                syncOp.ensureActive()
-                if (!upload) {
-                    createBackup(
-                        BackupManager.getBackupDirectoryFromCollection(colDb),
-                        force = true,
-                        waitForCompletion = true,
-                    )
-                    // a backup can't be aborted, so the caller may have been cancelled during it
+            try {
+                withCol {
+                    // the caller may have been cancelled while waiting for the queue
                     syncOp.ensureActive()
+                    if (!upload) {
+                        createBackup(
+                            BackupManager.getBackupDirectoryFromCollection(colDb),
+                            force = true,
+                            waitForCompletion = true,
+                        )
+                        // a backup can't be aborted, so the caller may have been cancelled during it
+                        syncOp.ensureActive()
+                    }
+                    close(downgrade = false, forFullSync = true)
+                    try {
+                        trackActiveSync { this.fullUploadOrDownload(auth, upload = upload, serverUsn = serverUsn) }
+                    } finally {
+                        reopen(afterFullSync = true)
+                    }
                 }
-                close(downgrade = false, forFullSync = true)
-                try {
-                    trackActiveSync { this.fullUploadOrDownload(auth, upload = upload, serverUsn = serverUsn) }
-                } finally {
-                    reopen(afterFullSync = true)
+            } catch (e: Exception) {
+                if (!CollectionManager.isOpenWithoutWaiting()) {
+                    withContext(NonCancellable) { CollectionManager.ensureClosed() }
                 }
+                throw e
             }
         }
     }

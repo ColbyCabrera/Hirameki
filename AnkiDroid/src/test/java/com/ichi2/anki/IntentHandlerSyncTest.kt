@@ -56,7 +56,7 @@ class IntentHandlerSyncTest : RobolectricTest() {
 
         assertEquals(WorkInfo.State.ENQUEUED, syncWork.single().state)
         assertNull(notificationText)
-        verify(exactly = 1) { SyncWorker.start(any(), match { it.hkey == "hkey" }, syncMedia = true) }
+        verify(exactly = 1) { SyncWorker.start(any(), match { it.hkey == "hkey" }, syncMedia = null) }
     }
 
     @Test
