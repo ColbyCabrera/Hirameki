@@ -39,6 +39,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -194,6 +195,23 @@ class SyncBackendTest : RobolectricTest() {
             releaseCol.countDown()
             holderThread.join(10_000)
         }
+    }
+
+    @Test
+    fun `status does not obtain the backend on the calling thread`() {
+        // getBackend waits for the queue if the backend must be created
+        val requestedOn = CopyOnWriteArrayList<Thread>()
+        every { CollectionManager.getBackend() } answers {
+            requestedOn.add(Thread.currentThread())
+            mockBackend
+        }
+        every { mockBackend.syncStatus(any()) } returns
+            SyncStatusResponse.newBuilder().setRequired(SyncStatusResponse.Required.NORMAL_SYNC).build()
+
+        assertIs<SyncStatusResult.Success>(runBlocking { SyncBackend.status(defaultAuth) })
+
+        assertTrue(requestedOn.isNotEmpty(), "the backend was not requested")
+        assertFalse(Thread.currentThread() in requestedOn, "status() may block the caller")
     }
 
     @Test

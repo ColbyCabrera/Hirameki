@@ -5,8 +5,6 @@ package com.ichi2.anki
 
 import android.content.Intent
 import android.os.Environment
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -28,6 +26,7 @@ import com.ichi2.anki.utils.ext.dismissAllDialogFragments
 import com.ichi2.testutils.BackupManagerTestUtilities
 import com.ichi2.testutils.MockSyncBackend
 import com.ichi2.testutils.MockSyncBackend.verifySyncs
+import com.ichi2.testutils.whileQueueIsHeld
 import com.ichi2.utils.VersionUtils
 import io.mockk.coVerify
 import io.mockk.every
@@ -36,10 +35,7 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.setMain
 import net.ankiweb.rsdroid.exceptions.BackendNetworkException
 import org.junit.After
 import org.junit.Before
@@ -51,9 +47,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowEnvironment
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -383,35 +376,4 @@ class DeckPickerStartupTest : RobolectricTest() {
 
     /** Waits for the sync requested by startup, if any. Only needed if [ioDispatcher] is a real dispatcher */
     private fun DeckPicker.awaitSync() = advanceRobolectricLooperUntil { viewModel.syncPhase.value !is SyncPhase.Running }
-
-    /**
-     * Runs [block] on the main thread while another thread holds the collection queue, as a sync
-     * with an unresponsive server does. Fails if [block] waits for the queue.
-     *
-     * This uses real dispatchers: the test dispatcher would open the collection on the main thread.
-     */
-    private fun whileQueueIsHeld(block: () -> Unit) {
-        Dispatchers.setMain(Handler(Looper.getMainLooper()).asCoroutineDispatcher().immediate)
-        ioDispatcher = Dispatchers.IO
-        val queueHeld = CountDownLatch(1)
-        val releaseQueue = CountDownLatch(1)
-        var timedOut = false
-        val hungSync =
-            thread(name = "hung-sync") {
-                runBlocking {
-                    withCol {
-                        queueHeld.countDown()
-                        timedOut = !releaseQueue.await(10, TimeUnit.SECONDS)
-                    }
-                }
-            }
-        try {
-            assertTrue(queueHeld.await(10, TimeUnit.SECONDS), "The queue was not acquired")
-            block()
-        } finally {
-            releaseQueue.countDown()
-            hungSync.join()
-        }
-        assertFalse(timedOut, "The main thread waited for the collection queue")
-    }
 }

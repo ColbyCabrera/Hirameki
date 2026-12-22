@@ -146,10 +146,13 @@ class IntentHandler : AbstractIntentHandler() {
         Timber.i("Handling intent to review deck '%d'", deckId)
 
         val reviewIntent =
-            Intent(this, Reviewer::class.java).apply {
+            Reviewer.getIntent(this).apply {
+                // The reviewer selects the deck. Selecting it here would block the main thread until
+                // the sync cancelled in onCreate has released the collection
+                action = Intent.ACTION_VIEW
+                putExtra(Reviewer.EXTRA_DECK_ID, deckId)
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
-        CollectionManager.getColUnsafe().decks.select(deckId)
         // Clean the stack out under the reviewer to avoid any incorrect activities / dialogs /
         // data state from prior app usage showing after reviewer exits if going to reviewer directly
         TaskStackBuilder
@@ -169,8 +172,8 @@ class IntentHandler : AbstractIntentHandler() {
     private fun handleSyncIntent() {
         Timber.i("Handling Sync Intent")
         val millisecondsSinceLastSync = millisecondsSinceLastSync()
-        // Prefs.hkey is empty if the server rejected it: isLoggedIn() handles this, syncAuth() does not
-        val auth = if (isLoggedIn() && NetworkUtils.isOnline) syncAuth() else null
+        // Prefs.hkey is empty if the server rejected it: isLoggedIn() handles this, savedSyncAuth() does not
+        val auth = if (isLoggedIn() && NetworkUtils.isOnline) savedSyncAuth() else null
         when {
             millisecondsSinceLastSync < INTENT_SYNC_MIN_INTERVAL -> {
                 val remainingTimeInSeconds =

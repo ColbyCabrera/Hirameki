@@ -29,14 +29,26 @@ enum class ConflictResolution {
 
 /**
  * Grab custom sync certificate from preferences (default is the empty string) and set it in CollectionManager
+ *
+ * Do not call this on the main thread: if the certificate changed, it uses
+ * [CollectionManager.getBackend], which may wait for the collection queue.
  */
 fun applyCustomSyncCertificate() {
     CollectionManager.updateCustomCertificate(Prefs.customSyncCertificate ?: "")
 }
 
+/**
+ * Applies the custom sync certificate, and returns the credentials to sync with, or `null` if logged out.
+ *
+ * Do not call this on the main thread: see [applyCustomSyncCertificate].
+ */
 fun syncAuth(): SyncAuth? {
     applyCustomSyncCertificate()
+    return savedSyncAuth()
+}
 
+/** [syncAuth] for callers which don't use the backend themselves. Safe to call on the main thread. */
+fun savedSyncAuth(): SyncAuth? {
     val resolvedEndpoint = getEndpoint()
     return Prefs.hkey?.let {
         syncAuth {

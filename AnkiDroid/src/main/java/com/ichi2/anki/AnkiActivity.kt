@@ -232,7 +232,7 @@ open class AnkiActivity :
     /**
      * Maps from intent name action to function to run when this action is received by [broadcastReceiver].
      * By default, it handles [SdCardReceiver.MEDIA_EJECT], and shows/dismisses dialogs when an SD
-     * card is ejected/remounted (collection is saved beforehand by [SdCardReceiver])
+     * card is ejected/remounted (the collection is closed by [SdCardReceiver])
      */
     protected open val broadcastsActions =
         mapOf(
@@ -272,8 +272,6 @@ open class AnkiActivity :
      * */
     val getColUnsafe: Collection
         get() = CollectionManager.getColUnsafe()
-
-    fun colIsOpenUnsafe(): Boolean = CollectionManager.isOpenUnsafe()
 
     /**
      * Whether animations should not be displayed
@@ -407,19 +405,24 @@ open class AnkiActivity :
         }
     }
 
-    /** Method for loading the collection which is inherited by every [AnkiActivity]  */
+    /**
+     * Method for loading the collection which is inherited by every [AnkiActivity]
+     *
+     * [onCollectionLoaded] is called asynchronously, even if the collection is open: obtaining it
+     * waits for [CollectionManager]'s queue, which may be held by a sync. The activity may be shown
+     * and used before then.
+     */
     fun startLoadingCollection() {
         Timber.d("AnkiActivity.startLoadingCollection()")
-        if (colIsOpenUnsafe()) {
-            Timber.d("Synchronously calling onCollectionLoaded")
-            onCollectionLoaded(getColUnsafe)
-            return
-        }
-        // Open collection asynchronously if it hasn't already been opened
-        showProgressBar()
+        // don't flash the progress bar if the collection should be available immediately
+        if (!CollectionManager.isCollectionOpenFlow.value) showProgressBar()
         CollectionLoader.load(
             this,
         ) { col: Collection? ->
+            if (isFinishing) {
+                Timber.d("Activity finished before the collection was loaded")
+                return@load
+            }
             if (col != null) {
                 Timber.d("Asynchronously calling onCollectionLoaded")
                 onCollectionLoaded(col)
