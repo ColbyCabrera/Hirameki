@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,10 +58,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.flowWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import com.ichi2.anki.CardBrowser
-import com.ichi2.anki.ConflictResolution
 import com.ichi2.anki.R
 import com.ichi2.anki.SyncIconState
 import com.ichi2.anki.browser.CardBrowserActionHandler
@@ -77,8 +78,6 @@ import com.ichi2.anki.dialogs.compose.BackupNoSpaceLeftDialog
 import com.ichi2.anki.dialogs.compose.ConfirmDeleteDeckDialog
 import com.ichi2.anki.dialogs.compose.CreateDeckDialog
 import com.ichi2.anki.dialogs.compose.ErrorDialog
-import com.ichi2.anki.dialogs.compose.LoginToAnkiWebDialog
-import com.ichi2.anki.dialogs.compose.NetworkErrorDialog
 import com.ichi2.anki.dialogs.compose.NoSpaceLeftDialog
 import com.ichi2.anki.dialogs.customstudy.CustomStudyDialog
 import com.ichi2.anki.navigation.CardBrowserScreen
@@ -95,9 +94,6 @@ import com.ichi2.anki.navigation.toEntries
 import com.ichi2.anki.notetype.compose.ManageNoteTypesRoute
 import com.ichi2.anki.pages.StatisticsScreen
 import com.ichi2.anki.preferences.PreferencesActivity
-import com.ichi2.anki.ui.compose.LocalNetworkPermissionDialogState
-import com.ichi2.anki.ui.compose.LocalNetworkPermissionPermanentlyDeniedDialog
-import com.ichi2.anki.ui.compose.LocalNetworkPermissionRationaleDialog
 import com.ichi2.anki.ui.compose.components.LoadingIndicator
 import com.ichi2.anki.ui.compose.contribute.ContributeScreen
 import com.ichi2.anki.ui.compose.help.HelpScreen
@@ -442,75 +438,35 @@ fun DeckPickerDialogs(
     viewModel: DeckPickerViewModel,
     canUseCollection: Boolean,
     onLoginToAnkiWeb: () -> Unit,
-    onLocalNetworkPermissionRequest: (ConflictResolution?) -> Unit,
+    onLocalNetworkPermissionRequest: () -> Unit,
     onFinish: () -> Unit,
 ) {
-    val syncDialogState by viewModel.syncDialogState.collectAsStateWithLifecycle()
-    val showLoginToAnkiWebDialog by viewModel.showLoginToAnkiWebDialog.collectAsStateWithLifecycle()
-    val showNetworkErrorDialog by viewModel.showNetworkErrorDialog.collectAsStateWithLifecycle()
     val createDeckDialogState by viewModel.createDeckDialogState.collectAsStateWithLifecycle()
     val showNoSpaceLeftDialog by viewModel.showNoSpaceLeftDialog.collectAsStateWithLifecycle()
     val showBackupNoSpaceLeftDialog by viewModel.showBackupNoSpaceLeftDialog.collectAsStateWithLifecycle()
     val showAnalyticsOptInDialog by viewModel.showAnalyticsOptInDialog.collectAsStateWithLifecycle()
     val showDeleteDeckConfirmation by viewModel.showDeleteDeckConfirmation.collectAsStateWithLifecycle()
-    val localNetworkPermissionDialogState by viewModel.localNetworkPermissionDialogState.collectAsStateWithLifecycle()
 
-    val errorMessageState = viewModel.onError.collectAsStateWithLifecycle(initialValue = null)
-    var errorMessage by remember(errorMessageState.value) { mutableStateOf(errorMessageState.value) }
-    errorMessage?.let { message ->
-        ErrorDialog(
-            errorMessage = message,
-            onDismissRequest = { errorMessage = null },
-        )
-    }
-
-    localNetworkPermissionDialogState?.let { dialogState ->
-        when (dialogState) {
-            is LocalNetworkPermissionDialogState.Rationale ->
-                LocalNetworkPermissionRationaleDialog(
-                    endpoint = dialogState.endpoint,
-                    onContinue = {
-                        viewModel.dismissLocalNetworkPermissionDialog()
-                        onLocalNetworkPermissionRequest(dialogState.conflict)
-                    },
-                    onDismiss = { viewModel.dismissLocalNetworkPermissionDialog() },
-                )
-
-            is LocalNetworkPermissionDialogState.PermanentlyDenied ->
-                LocalNetworkPermissionPermanentlyDeniedDialog(
-                    endpoint = dialogState.endpoint,
-                    onDismiss = { viewModel.dismissLocalNetworkPermissionDialog() },
-                )
+    // Shown one at a time. Saved, as an error is no longer in the ViewModel once it's received
+    var errorMessages by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.errors.collect { errorMessages += it }
         }
     }
-
-    if (showLoginToAnkiWebDialog) {
-        LoginToAnkiWebDialog(
-            onDismissRequest = { viewModel.setShowLoginToAnkiWebDialog(false) },
-            onLoginClick = {
-                viewModel.setShowLoginToAnkiWebDialog(false)
-                onLoginToAnkiWeb()
-            },
+    errorMessages.firstOrNull()?.let { message ->
+        ErrorDialog(
+            errorMessage = message,
+            onDismissRequest = { errorMessages = errorMessages.drop(1) },
         )
     }
 
-    if (showNetworkErrorDialog) {
-        NetworkErrorDialog(
-            onDismissRequest = { viewModel.setShowNetworkErrorDialog(false) },
-            onRetry = {
-                viewModel.setShowNetworkErrorDialog(false)
-                viewModel.sync()
-            },
-        )
-    }
-
-    syncDialogState?.let {
-        DeckPickerProgressDialog(
-            title = it.title,
-            message = it.message,
-            onCancel = it.onCancel,
-        )
-    }
+    SyncPhaseDialogs(
+        viewModel = viewModel,
+        onLoginToAnkiWeb = onLoginToAnkiWeb,
+        onLocalNetworkPermissionRequest = onLocalNetworkPermissionRequest,
+    )
 
     if (showNoSpaceLeftDialog) {
         NoSpaceLeftDialog(

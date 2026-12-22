@@ -43,11 +43,9 @@ import androidx.core.util.component1
 import androidx.core.util.component2
 import androidx.core.view.OnReceiveContentListener
 import androidx.core.view.ViewCompat
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import anki.collection.OpChanges
-import anki.sync.SyncStatusResponse
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.CollectionManager.withCol
@@ -66,13 +64,13 @@ import com.ichi2.anki.browser.CardBrowserActionHandler
 import com.ichi2.anki.browser.CardBrowserViewModel
 import com.ichi2.anki.browser.MySearchesContract
 import com.ichi2.anki.common.annotations.NeedsTest
-import com.ichi2.anki.common.time.TimeManager
 import com.ichi2.anki.common.utils.annotation.KotlinCleanup
 import com.ichi2.anki.deckpicker.DeckPickerEffect
 import com.ichi2.anki.deckpicker.DeckPickerViewModel
 import com.ichi2.anki.deckpicker.DeckPickerViewModel.AnkiDroidEnvironment
 import com.ichi2.anki.deckpicker.DeckSelectionType
 import com.ichi2.anki.deckpicker.StartupState
+import com.ichi2.anki.deckpicker.SyncPhase
 import com.ichi2.anki.deckpicker.compose.DeckPickerDialogs
 import com.ichi2.anki.deckpicker.compose.DeckPickerLoadingScreen
 import com.ichi2.anki.deckpicker.compose.DeckPickerNavHost
@@ -85,11 +83,7 @@ import com.ichi2.anki.dialogs.FatalErrorDialog
 import com.ichi2.anki.dialogs.ImportDialog.ImportDialogListener
 import com.ichi2.anki.dialogs.ImportFileSelectionFragment.ApkgImportResultLauncherProvider
 import com.ichi2.anki.dialogs.ImportFileSelectionFragment.CsvImportResultLauncherProvider
-import com.ichi2.anki.dialogs.MeteredSyncDialog
 import com.ichi2.anki.dialogs.SchedulerUpgradeDialog
-import com.ichi2.anki.dialogs.SyncErrorDialog
-import com.ichi2.anki.dialogs.SyncErrorDialog.Companion.newInstance
-import com.ichi2.anki.dialogs.SyncErrorDialog.SyncErrorDialogListener
 import com.ichi2.anki.dialogs.customstudy.CustomStudyDialog
 import com.ichi2.anki.export.ExportDialogFragment
 import com.ichi2.anki.introduction.CollectionPermissionScreenLauncher
@@ -110,22 +104,16 @@ import com.ichi2.anki.preferences.PreferencesActivity
 import com.ichi2.anki.preferences.sharedPrefs
 import com.ichi2.anki.receiver.SdCardReceiver
 import com.ichi2.anki.servicelayer.ScopedStorageService
-import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.snackbar.showSnackbar
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
 import com.ichi2.anki.ui.windows.permissions.PermissionsActivity
 import com.ichi2.anki.utils.Destination
 import com.ichi2.anki.utils.ext.displayHost
 import com.ichi2.anki.utils.ext.openAppSettingsScreen
-import com.ichi2.anki.utils.ext.setFragmentResultListener
 import com.ichi2.anki.utils.ext.showDialogFragment
-import com.ichi2.anki.worker.SyncMediaWorker
-import com.ichi2.anki.worker.SyncWorker
-import com.ichi2.compat.CompatHelper.Companion.getSerializableCompat
 import com.ichi2.utils.ClipboardUtil.IMPORT_MIME_TYPES
 import com.ichi2.utils.ImportUtils
 import com.ichi2.utils.NetworkUtils
-import com.ichi2.utils.NetworkUtils.isActiveNetworkMetered
 import com.ichi2.utils.Permissions
 import com.ichi2.utils.VersionUtils
 import com.ichi2.utils.cancelable
@@ -138,7 +126,6 @@ import com.ichi2.utils.show
 import com.ichi2.utils.title
 import com.ichi2.widget.WidgetStatus
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ankiweb.rsdroid.Translations
@@ -175,7 +162,6 @@ import com.ichi2.utils.dp as viewDp
 @NeedsTest("If the user selects 'Sync Profile' in the app intro, a sync starts immediately")
 open class DeckPicker :
     AnkiActivity(),
-    SyncErrorDialogListener,
     ImportDialogListener,
     OnRequestPermissionsResultCallback,
     ChangeManager.Subscriber,
@@ -266,8 +252,6 @@ open class DeckPicker :
 
     // flag asking user to do a full sync which is used in upgrade path
     private var recommendOneWaySync = false
-
-    private var autoSyncJob: Job? = null
 
     // flag keeping track of when the app has been paused
     var activityPaused = false
@@ -372,24 +356,17 @@ open class DeckPicker :
             Timber.i("notification permission: %b", it)
         }
 
-    private var pendingSyncConflict: ConflictResolution? = null
-
     private val localNetworkPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             Timber.i("local network permission: %b", granted)
-            val conflict = pendingSyncConflict
-            pendingSyncConflict = null
-            viewModel.isSyncing.value = false
-            when {
-                granted -> sync(conflict)
-                shouldShowRequestPermissionRationale(Permissions.ACCESS_LOCAL_NETWORK) -> {
-                    showSnackbar(getString(R.string.custom_sync_local_network_denied, getEndpoint().displayHost())) {
-                        setAction(getString(R.string.open_settings)) {
-                            this@DeckPicker.openAppSettingsScreen()
-                        }
+            val canAskAgain = shouldShowRequestPermissionRationale(Permissions.ACCESS_LOCAL_NETWORK)
+            viewModel.onLocalNetworkPermissionResult(granted = granted, canAskAgain = canAskAgain)
+            if (!granted && canAskAgain) {
+                showSnackbar(getString(R.string.custom_sync_local_network_denied, getEndpoint().displayHost())) {
+                    setAction(getString(R.string.open_settings)) {
+                        this@DeckPicker.openAppSettingsScreen()
                     }
                 }
-                else -> viewModel.showLocalNetworkPermissionPermanentlyDenied(getEndpoint())
             }
         }
 
@@ -443,15 +420,6 @@ open class DeckPicker :
 
         setupFlows()
 
-        setFragmentResultListener(MeteredSyncDialog.REQUEST_METERED_SYNC) { _, bundle ->
-            val syncMedia = bundle.getBoolean(MeteredSyncDialog.RESULT_SYNC_MEDIA)
-            if (!viewModel.isSyncing.compareAndSet(expect = false, update = true)) {
-                Timber.w("Sync already in progress")
-                return@setFragmentResultListener
-            }
-            handleNewSync(conflict = null, syncMedia = syncMedia)
-        }
-
         setContent {
             val navigationState =
                 rememberNavigationState(
@@ -492,8 +460,7 @@ open class DeckPicker :
                     viewModel = viewModel,
                     canUseCollection = canUseCollection,
                     onLoginToAnkiWeb = { loginToSyncServer() },
-                    onLocalNetworkPermissionRequest = { conflict ->
-                        pendingSyncConflict = conflict
+                    onLocalNetworkPermissionRequest = {
                         localNetworkPermissionLauncher.launch(Permissions.ACCESS_LOCAL_NETWORK)
                     },
                     onFinish = { finish() },
@@ -555,7 +522,22 @@ open class DeckPicker :
 
         fun onDeckPickerEffect(effect: DeckPickerEffect) {
             when (effect) {
-                is DeckPickerEffect.Sync -> sync()
+                is DeckPickerEffect.RequestNotificationPermission -> {
+                    MyAccount.checkNotificationPermission(this, notificationPermissionLauncher)
+                }
+
+                is DeckPickerEffect.ShowSyncMessage -> {
+                    showSimpleMessageDialog(title = getString(effect.titleResId), message = effect.message)
+                }
+
+                // handles each type of exception, such as offering to repair a corrupt collection
+                is DeckPickerEffect.HandleException -> launchCatchingTask { throw effect.exception }
+
+                is DeckPickerEffect.ShowBackupPrompt -> {
+                    launchCatchingTask { BackupPromptDialog.showIfAvailable(this@DeckPicker) }
+                }
+
+                is DeckPickerEffect.RunDatabaseCheck -> integrityCheck()
                 is DeckPickerEffect.NavigateToReviewer -> openReviewer()
                 is DeckPickerEffect.NavigateToStudyOptions -> openStudyOptionsActivity()
                 is DeckPickerEffect.ShowExportDialog -> exportDeck(effect.deckId)
@@ -750,6 +732,7 @@ open class DeckPicker :
 
     override fun onResume() {
         activityPaused = false
+        viewModel.isInForeground = true
         // stop onResume() processing the message.
         // we need to process the message after `loadDeckCounts` is added in refreshState
         // As `loadDeckCounts` is cancelled in `migrate()`
@@ -762,7 +745,7 @@ open class DeckPicker :
         ) {
             if (CollectionManager.isCollectionOpenFlow.value) {
                 refreshState()
-                maybeAutoSyncOnResume()
+                viewModel.autoSyncOnResume()
             } else {
                 // Closed by another screen: reopen it in the background, handling any failure
                 Timber.i("Collection closed while paused: restarting startup")
@@ -770,11 +753,6 @@ open class DeckPicker :
             }
         }
         message?.let { dialogHandler.sendStoredMessage(it) }
-    }
-
-    override fun onResumeFragments() {
-        super.onResumeFragments()
-        showDeferredMeteredSyncConfirmation()
     }
 
     /** Updates the deck list, or performs the sync which the user logged in for */
@@ -785,12 +763,12 @@ open class DeckPicker :
         }
         if (viewModel.isLoginSyncPending) {
             Timber.i("Performing Sync after login")
-            // sync() can call refreshState() while waiting for metered confirmation
             viewModel.isLoginSyncPending = false
             sync()
-        } else {
-            updateDeckList()
+            // a sync updates the list when it completes, but it may have to wait for the user
+            if (viewModel.syncPhase.value is SyncPhase.Running) return
         }
+        updateDeckList()
     }
 
     public override fun onSaveInstanceState(outState: Bundle) {
@@ -800,8 +778,6 @@ open class DeckPicker :
                 outState.getString("dbRestorationPath", it.newAnkiDroidDirectory.absolutePath)
             }
         }
-        outState.putSerializable("mediaUsnOnConflict", mediaUsnOnConflict)
-        outState.putSerializable("pendingSyncConflict", pendingSyncConflict)
     }
 
     public override fun onRestoreInstanceState(savedInstanceState: Bundle) {
@@ -811,12 +787,11 @@ open class DeckPicker :
             CollectionHelper.ankiDroidDirectoryOverride = path
             importColpkgListener = DatabaseRestorationListener(this, path)
         }
-        mediaUsnOnConflict = savedInstanceState.getSerializableCompat("mediaUsnOnConflict")
-        pendingSyncConflict = savedInstanceState.getSerializableCompat("pendingSyncConflict")
     }
 
     override fun onPause() {
         activityPaused = true
+        viewModel.isInForeground = isChangingConfigurations
         // The deck count will be computed on resume. No need to compute it now
         viewModel.loadDeckCounts?.cancel()
         super.onPause()
@@ -827,134 +802,13 @@ open class DeckPicker :
         WidgetStatus.updateInBackground(this@DeckPicker)
     }
 
-    private fun hasAutoSyncIntervalPassed(): Boolean {
-        val automaticSyncIntervalInMS = AUTOMATIC_SYNC_MINIMAL_INTERVAL_IN_MINUTES * 60 * 1000
-        val lastAttemptOrSuccess = maxOf(Prefs.lastSyncTime, viewModel.lastAutoSyncAttemptMs)
-        return TimeManager.time.intTimeMS() - lastAttemptOrSuccess > automaticSyncIntervalInMS
-    }
-
-    private fun canAttemptAutoSync(runInBackground: Boolean): Boolean {
-        val isBlockedByMeteredConnection =
-            !Prefs.allowSyncOnMeteredConnections && isActiveNetworkMetered()
-
-        // Auto-sync never prompts: skip LAN custom endpoints silently when the grant
-        // is missing. The user learns about it at the next foreground sync.
-        val isBlockedByMissingLocalNetworkPermission =
-            isLocalNetworkSyncBlocked(this, getEndpoint(), Prefs.isCustomSyncEnabled)
-
-        if (viewModel.isSyncing.value || isWaitingForMeteredSyncConfirmation()) return false
-
-        return when {
-            viewModel.isLoginSyncPending -> {
-                Timber.d("autoSync: refreshState will sync")
-                false
-            }
-            !Prefs.isAutoSyncEnabled -> {
-                Timber.d("autoSync: not enabled")
-                false
-            }
-            isBlockedByMeteredConnection -> {
-                Timber.d("autoSync: blocked by metered connection")
-                false
-            }
-            isBlockedByMissingLocalNetworkPermission -> {
-                Timber.d("autoSync: blocked by missing local network permission")
-                false
-            }
-            !NetworkUtils.isOnline -> {
-                Timber.d("autoSync: offline")
-                false
-            }
-            !runInBackground && !hasAutoSyncIntervalPassed() -> {
-                Timber.d("autoSync: interval not passed")
-                false
-            }
-            !isLoggedIn() -> {
-                Timber.d("autoSync: not logged in")
-                false
-            }
-            else -> true
-        }
-    }
-
-    private fun maybeAutoSyncOnResume() {
-        if (!viewModel.hasCompletedStartup) return
-        if (autoSyncJob?.isActive == true) return
-        if (!canAttemptAutoSync(runInBackground = false)) return
-        autoSyncJob = launchCatchingTask { automaticSync() }
-    }
-
-    /**
-     * Performs a sync if the conditions are met, e.g. user is logged in, there are changes,
-     * and auto sync is enabled.
-     * @param runInBackground whether the sync should be performed in the background or not
-     * @return whether a sync was performed or not.
-     */
-    private suspend fun automaticSync(runInBackground: Boolean = false): Boolean {
-        if (!canAttemptAutoSync(runInBackground)) return false
-
-        val auth = syncAuth() ?: return false
-        viewModel.lastAutoSyncAttemptMs = TimeManager.time.intTimeMS()
-
-        val statusResult =
-            SyncBackend.status(
-                auth = auth,
-                respectFailureBackoff = true,
-                dispatcher = Dispatchers.IO,
-            )
-
-        val hasChanges =
-            when (statusResult) {
-                is SyncStatusResult.Success -> {
-                    when (statusResult.response.required) {
-                        SyncStatusResponse.Required.NO_CHANGES,
-                        SyncStatusResponse.Required.UNRECOGNIZED,
-                        null,
-                        -> false
-
-                        SyncStatusResponse.Required.FULL_SYNC,
-                        SyncStatusResponse.Required.NORMAL_SYNC,
-                        -> true
-                    }
-                }
-
-                SyncStatusResult.SkippedSyncActive -> {
-                    Timber.d("autoSync: skipped while sync active")
-                    return false
-                }
-
-                SyncStatusResult.SkippedFailureBackoff -> {
-                    Timber.d("autoSync: skipped due to status failure backoff")
-                    return false
-                }
-
-                is SyncStatusResult.Failed -> {
-                    Timber.w(statusResult.error, "autoSync: failed to get sync status")
-                    return false
-                }
-            }
-
-        if (!hasChanges) {
-            if (viewModel.isSyncing.value || isWaitingForMeteredSyncConfirmation()) return false
-            Timber.d("autoSync: no collection changes to sync. Syncing media if set")
-            if (shouldFetchMedia()) {
-                val mediaAuth = syncAuth() ?: return false
-                SyncMediaWorker.start(this, mediaAuth)
-            }
-            setLastSyncTimeToNow()
-            return false
-        }
-
-        if (runInBackground) {
-            if (viewModel.isSyncing.value || isWaitingForMeteredSyncConfirmation()) return false
-            Timber.i("autoSync: starting background")
-            val bgAuth = syncAuth() ?: return false
-            SyncWorker.start(this, bgAuth, shouldFetchMedia())
-        } else {
-            Timber.i("autoSync: starting foreground")
-            sync()
-        }
-        return true
+    /** Ignores shortcuts while [SyncPhase.Running.blockInput] is set, as touches are */
+    @SuppressLint("RestrictedApi") // overridden by ComponentActivity: false positive
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val isInputBlocked = (viewModel.syncPhase.value as? SyncPhase.Running)?.blockInput == true
+        // system keys include the volume keys
+        if (isInputBlocked && (!event.isSystem || event.keyCode == KeyEvent.KEYCODE_BACK)) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onKeyUp(
@@ -1145,12 +999,7 @@ open class DeckPicker :
                 }
             }
         } else {
-            autoSyncJob =
-                launchCatchingTask {
-                    if (!automaticSync()) {
-                        BackupPromptDialog.showIfAvailable(this@DeckPicker)
-                    }
-                }
+            viewModel.autoSyncOnStartup()
         }
     }
 
@@ -1326,33 +1175,6 @@ open class DeckPicker :
         return previous
     }
 
-    /**
-     * Show a specific sync error dialog
-     * @param dialogType id of dialog to show
-     */
-    @Suppress("DEPRECATION")
-    override fun showSyncErrorDialog(dialogType: SyncErrorDialog.Type) {
-        showSyncErrorDialog(dialogType, "")
-    }
-
-    /**
-     * Show a specific sync error dialog
-     * @param dialogType id of dialog to show
-     * @param message text to show
-     */
-    @Suppress("DEPRECATION")
-    override fun showSyncErrorDialog(
-        dialogType: SyncErrorDialog.Type,
-        message: String?,
-    ) {
-        if (dialogType == SyncErrorDialog.Type.DIALOG_USER_NOT_LOGGED_IN_SYNC) {
-            viewModel.setShowLoginToAnkiWebDialog(true)
-            return
-        }
-        val dialog = newInstance(dialogType, message)
-        showDialogFragment(dialog)
-    }
-
     // Callback method to submit error report
     fun sendErrorReport() {
         CrashReportService.sendExceptionReport(RuntimeException(), "DeckPicker.sendErrorReport")
@@ -1384,7 +1206,7 @@ open class DeckPicker :
     }
 
     // Callback method to handle database integrity check
-    override fun integrityCheck() {
+    fun integrityCheck() {
         // #5852 - We were having issues with integrity checks where the users had run out of space.
         // display a dialog box if we don't have the space
         val status = CollectionIntegrityStorageCheck.createInstance(this)
@@ -1432,79 +1254,10 @@ open class DeckPicker :
         return false
     }
 
-    /** In the conflict case, we need to store the USN received from the initial sync, and reuse
-     it after the user has decided. */
-    var mediaUsnOnConflict: Int? = null
+    /** @see DeckPickerViewModel.sync */
+    fun sync(conflict: ConflictResolution? = null) = viewModel.sync(conflict)
 
-    /**
-     * The mother of all syncing attempts. This might be called from sync() as first attempt to sync a collection OR
-     * from the mSyncConflictResolutionListener if the first attempt determines that a full-sync is required.
-     */
-    @Suppress("DEPRECATION")
-    override fun sync(conflict: ConflictResolution?) {
-        if (!viewModel.isSyncing.compareAndSet(expect = false, update = true)) {
-            Timber.w("Sync already in progress")
-            return
-        }
-        baseContext.sharedPrefs()
-
-        val hkey = Prefs.hkey
-        if (hkey.isNullOrEmpty()) {
-            Timber.w("User not logged in")
-            viewModel.isSyncing.value = false
-            showSyncErrorDialog(SyncErrorDialog.Type.DIALOG_USER_NOT_LOGGED_IN_SYNC)
-            return
-        }
-
-        MyAccount.checkNotificationPermission(this, notificationPermissionLauncher)
-
-        // Android 17+: custom sync servers on the LAN need ACCESS_LOCAL_NETWORK.
-        val endpoint = getEndpoint()
-        if (isLocalNetworkSyncBlocked(this, endpoint, Prefs.isCustomSyncEnabled)) {
-            // Rendered from ViewModel state so recreation can't drop the pending sync.
-            viewModel.isSyncing.value = false
-            viewModel.showLocalNetworkPermissionRationale(endpoint, conflict)
-            return
-        }
-        // Preference or network changes must not bypass an unanswered confirmation.
-        if (conflict == null && hasPendingMeteredSyncConfirmation()) {
-            viewModel.isSyncing.value = false
-            refreshState()
-            return
-        }
-        val syncMedia = shouldFetchMedia()
-        // Warn the user in case the connection is metered
-        if (conflict == null && !Prefs.allowSyncOnMeteredConnections && isActiveNetworkMetered()) {
-            viewModel.isSyncing.value = false
-            viewModel.deferredMeteredSyncMedia = syncMedia
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                showDeferredMeteredSyncConfirmation()
-            }
-            refreshState()
-        } else {
-            handleNewSync(conflict, syncMedia)
-        }
-    }
-
-    /** A manual sync may open the confirmation while auto-sync awaits the sync status. */
-    private fun isWaitingForMeteredSyncConfirmation(): Boolean =
-        hasPendingMeteredSyncConfirmation().also { pending ->
-            if (pending) Timber.d("autoSync: waiting for metered sync confirmation")
-        }
-
-    private fun hasPendingMeteredSyncConfirmation(): Boolean =
-        viewModel.deferredMeteredSyncMedia != null || supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG) != null
-
-    private fun showDeferredMeteredSyncConfirmation() {
-        val syncMedia = viewModel.deferredMeteredSyncMedia ?: return
-        if (supportFragmentManager.isStateSaved) return
-        if (supportFragmentManager.findFragmentByTag(MeteredSyncDialog.TAG) == null) {
-            MeteredSyncDialog.newInstance(syncMedia).showNow(supportFragmentManager, MeteredSyncDialog.TAG)
-        }
-        viewModel.deferredMeteredSyncMedia = null
-    }
-
-    override fun loginToSyncServer() {
+    private fun loginToSyncServer() {
         val myAccount = Intent(this, MyAccount::class.java)
         myAccount.putExtra("notLoggedIn", true)
         loginForSyncLauncher.launch(myAccount)
@@ -1685,10 +1438,6 @@ open class DeckPicker :
          */
         @VisibleForTesting
         const val REQUEST_STORAGE_PERMISSION = 0
-
-        // For automatic syncing
-        // 10 minutes in milliseconds.
-        private const val AUTOMATIC_SYNC_MINIMAL_INTERVAL_IN_MINUTES: Long = 10
     }
 
     override fun opExecuted(

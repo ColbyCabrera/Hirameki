@@ -14,9 +14,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.core.content.edit
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import anki.backend.backendError
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.deckpicker.DeckListState
 import com.ichi2.anki.deckpicker.StartupState
+import com.ichi2.anki.deckpicker.SyncPhase
 import com.ichi2.anki.dialogs.BackupPromptDialog
 import com.ichi2.anki.dialogs.DatabaseErrorDialog
 import com.ichi2.anki.preferences.sharedPrefs
@@ -24,21 +26,21 @@ import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.ui.windows.permissions.PermissionsActivity
 import com.ichi2.anki.utils.ext.dismissAllDialogFragments
 import com.ichi2.testutils.BackupManagerTestUtilities
+import com.ichi2.testutils.MockSyncBackend
+import com.ichi2.testutils.MockSyncBackend.verifySyncs
 import com.ichi2.utils.VersionUtils
-import io.mockk.Runs
+import io.mockk.coVerify
 import io.mockk.every
-import io.mockk.just
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.asCoroutineDispatcher
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.setMain
+import net.ankiweb.rsdroid.exceptions.BackendNetworkException
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -82,7 +84,7 @@ class DeckPickerStartupTest : RobolectricTest() {
 
     @After
     fun tearDownStartupTest() {
-        unmockkStatic("com.ichi2.anki.SyncKt")
+        MockSyncBackend.uninstall()
         unmockkStatic("com.ichi2.anki.InitialActivityKt")
         unmockkObject(InitialActivity)
     }
@@ -160,13 +162,12 @@ class DeckPickerStartupTest : RobolectricTest() {
         }
 
         controller.get().awaitStartup()
+        controller.get().awaitSync()
         verifySyncs(1)
 
-        controller
-            .get()
-            .viewModel.isSyncing.value = false
         controller.recreate()
         controller.get().awaitStartup()
+        controller.get().awaitSync()
         verifySyncs(1)
     }
 
@@ -304,10 +305,10 @@ class DeckPickerStartupTest : RobolectricTest() {
         composeTestRule.onNodeWithText(getResourceString(R.string.storage_full_title)).assertIsDisplayed()
 
         viewModel.setShowNoSpaceLeftDialog(false)
-        // the collector runs once the test clock advances, so this can't block until it is received
-        CoroutineScope(Dispatchers.Unconfined).launch { viewModel.onError.emit("backend error") }
+        viewModel.undo() // fails, as the collection can't be opened
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("backend error").assertIsDisplayed()
+        val message = targetContext.getString(R.string.database_locked_summary_new, getResourceString(R.string.col_path))
+        composeTestRule.onNodeWithText(message).assertIsDisplayed()
         // nothing is loading: the user must act
         composeTestRule.onNodeWithContentDescription(getResourceString(R.string.loading)).assertDoesNotExist()
         assertDeckListScreenShown(false)
@@ -315,11 +316,13 @@ class DeckPickerStartupTest : RobolectricTest() {
 
     @Test
     fun `dialogs are shown while the collection is closed`() {
+        mockSync()
+        MockSyncBackend.mockSync { throw BackendNetworkException(backendError { }) }
         val controller = buildDeckPicker().setup()
         composeTestRule.waitForIdle()
         assertDeckListScreenShown(true)
 
-        controller.get().viewModel.setShowNetworkErrorDialog(true)
+        controller.get().sync()
         CollectionManager.closeCollectionBlocking()
         composeTestRule.waitForIdle()
 
@@ -357,7 +360,7 @@ class DeckPickerStartupTest : RobolectricTest() {
 
         deckPicker.sync(ConflictResolution.FULL_DOWNLOAD)
 
-        verify(exactly = 1) { any<DeckPicker>().handleNewSync(ConflictResolution.FULL_DOWNLOAD, any()) }
+        coVerify(exactly = 1) { SyncBackend.fullUploadOrDownload(any(), upload = false, serverUsn = null) }
     }
 
     // endregion
@@ -368,11 +371,8 @@ class DeckPickerStartupTest : RobolectricTest() {
     private fun mockSync() {
         Prefs.hkey = "test-hkey"
         Prefs.allowSyncOnMeteredConnections = true
-        mockkStatic("com.ichi2.anki.SyncKt")
-        every { any<DeckPicker>().handleNewSync(any(), any()) } just Runs
+        MockSyncBackend.install()
     }
-
-    private fun verifySyncs(count: Int) = verify(exactly = count) { any<DeckPicker>().handleNewSync(null, any()) }
 
     private fun DeckPicker.databaseErrorDialog() = supportFragmentManager.fragments.firstOrNull { it is DatabaseErrorDialog }
 
@@ -380,6 +380,9 @@ class DeckPickerStartupTest : RobolectricTest() {
         val drawerButton = composeTestRule.onNodeWithContentDescription(getResourceString(R.string.navigation_drawer_open))
         if (isShown) drawerButton.assertExists() else drawerButton.assertDoesNotExist()
     }
+
+    /** Waits for the sync requested by startup, if any. Only needed if [ioDispatcher] is a real dispatcher */
+    private fun DeckPicker.awaitSync() = advanceRobolectricLooperUntil { viewModel.syncPhase.value !is SyncPhase.Running }
 
     /**
      * Runs [block] on the main thread while another thread holds the collection queue, as a sync

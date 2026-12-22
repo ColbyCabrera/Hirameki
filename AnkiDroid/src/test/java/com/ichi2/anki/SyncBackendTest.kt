@@ -18,13 +18,14 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.slot
+import io.mockk.spyk
 import io.mockk.unmockkObject
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -37,6 +38,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -308,7 +310,7 @@ class SyncBackendTest : RobolectricTest() {
             withCol {
                 assertFailsWith<IllegalStateException> { runBlocking { login() } }
                 assertFailsWith<IllegalStateException> { runBlocking { SyncBackend.syncCollection(defaultAuth) } }
-                assertFailsWith<IllegalStateException> { runBlocking { SyncBackend.withActiveSyncLock { } } }
+                assertFailsWith<IllegalStateException> { runBlocking { fullSync(upload = true) } }
             }
         }
         verify(exactly = 0) { mockBackend.syncLogin(any<SyncLoginRequest>()) }
@@ -469,8 +471,10 @@ class SyncBackendTest : RobolectricTest() {
     @Test
     fun `cancelling while waiting for the lock neither calls nor aborts the backend`() =
         runBlocking {
-            val op = BlockedOp(Unit)
-            val holder = launch(Dispatchers.IO) { SyncBackend.withActiveSyncLock { op.run() } }
+            useCollectionBackend()
+            val op = BlockedOp(syncedResponse)
+            every { mockBackend.syncCollection(any(), any()) } answers { op.run() }
+            val holder = launch(Dispatchers.IO) { SyncBackend.syncCollection(defaultAuth) }
             try {
                 op.awaitEntered()
                 val login = launch(Dispatchers.IO) { login() }
@@ -506,23 +510,94 @@ class SyncBackendTest : RobolectricTest() {
         }
 
     @Test
-    fun `cancelling withActiveSyncLock releases the lock without aborting`() =
+    fun `cancelling a full sync aborts it and reopens the collection`() =
         runBlocking {
-            every { mockBackend.syncLogin(any<SyncLoginRequest>()) } returns defaultAuth
-            val entered = CountDownLatch(1)
-            val foregroundSync =
-                launch(Dispatchers.IO) {
-                    SyncBackend.withActiveSyncLock {
-                        entered.countDown()
-                        awaitCancellation()
-                    }
-                }
-            assertTrue(entered.await(10, TimeUnit.SECONDS))
-            foregroundSync.cancelAndJoin()
+            for (upload in listOf(true, false)) {
+                val fullSync = MockFullSync()
+                val op = BlockedOp(Unit)
+                every { fullSync.collection.fullUploadOrDownload(any(), any(), any()) } answers { op.run() }
+                every { mockBackend.abortSync() } answers { op.abort() }
 
-            withTimeout(5.seconds) { login() }
+                assertCancellationAborts(op) { fullSync(upload) }
+
+                assertFalse(SyncBackend.isSyncActive)
+                verify(exactly = 1) { fullSync.collection.fullUploadOrDownload(defaultAuth, 12, upload) }
+                assertEquals(1, fullSync.closed)
+                assertEquals(1, fullSync.reopened)
+            }
+        }
+
+    @Test
+    fun `cancelling during the backup does not start the download`() =
+        runBlocking {
+            val fullSync = MockFullSync()
+            val backup = BlockedOp(true)
+            every { fullSync.collection.createBackup(any(), any(), any()) } answers { backup.run() }
+            val download = launch(Dispatchers.IO) { fullSync(upload = false) }
+            try {
+                backup.awaitEntered()
+                download.cancel()
+            } finally {
+                backup.release()
+            }
+            withTimeout(5.seconds) { download.join() }
+
+            verify(exactly = 0) { fullSync.collection.fullUploadOrDownload(any(), any(), any()) }
+            assertEquals(0, fullSync.closed, "the collection must remain open")
+        }
+
+    @Test
+    fun `failed full sync reopens the collection`() =
+        runBlocking {
+            val fullSync = MockFullSync()
+            every { fullSync.collection.fullUploadOrDownload(any(), any(), any()) } throws
+                BackendNetworkException(backendError { })
+
+            assertFailsWith<BackendNetworkException> { fullSync(upload = false) }
+
+            assertEquals(1, fullSync.reopened)
             verify(exactly = 0) { mockBackend.abortSync() }
         }
+
+    @Test
+    fun `only a download makes a backup`() =
+        runBlocking {
+            val fullSync = MockFullSync()
+
+            fullSync(upload = true)
+            verify(exactly = 0) { fullSync.collection.createBackup(any(), any(), any()) }
+
+            fullSync(upload = false)
+            verifyOrder {
+                fullSync.collection.createBackup(any(), force = true, waitForCompletion = true)
+                fullSync.collection.close(downgrade = false, forFullSync = true)
+                fullSync.collection.fullUploadOrDownload(defaultAuth, 12, false)
+            }
+            assertEquals(2, fullSync.reopened)
+        }
+
+    private suspend fun fullSync(upload: Boolean) = SyncBackend.fullUploadOrDownload(defaultAuth, upload = upload, serverUsn = 12)
+
+    /** A collection which appears to be on the disk, and whose sync succeeds */
+    private inner class MockFullSync {
+        var closed = 0
+        var reopened = 0
+        val collection =
+            spyk(col) {
+                every { colDb } returns File(tempFolder.root, "collection.anki2")
+                every { createBackup(any(), any(), any()) } returns true
+                every { close(any(), any()) } answers { closed++ }
+                every { fullUploadOrDownload(any(), any(), any()) } returns Unit
+                every { reopen(afterFullSync = true, databaseBuilder = any()) } answers {
+                    reopened++
+                    false
+                }
+            }
+
+        init {
+            CollectionManager.setColForTests(collection)
+        }
+    }
 
     private suspend fun login(endpoint: String? = null) = SyncBackend.login("user", "pass", endpoint, dispatcher = Dispatchers.IO)
 

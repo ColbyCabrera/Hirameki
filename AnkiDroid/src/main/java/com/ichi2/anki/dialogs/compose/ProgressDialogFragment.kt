@@ -15,34 +15,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.DialogFragment
-import com.ichi2.anki.R
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
 
 class ProgressDialogFragment : DialogFragment() {
     private companion object {
         const val STATE_TITLE = "title"
         const val STATE_MESSAGE = "message"
-        const val STATE_CANCEL_LABEL_RES_ID = "cancelLabelResId"
-        const val STATE_IS_CANCEL_BUTTON_SET = "isCancelButtonSet"
     }
 
     private val titleState = mutableStateOf("")
     private val messageState = mutableStateOf("")
     private val mainThreadHandler = Handler(Looper.getMainLooper())
     private var onCancelCallback: (() -> Unit)? = null
-    private var cancelLabelResId: Int? = null
-    private var isCancelButtonSet = false
 
     var title: String
         get() = titleState.value
@@ -77,34 +70,20 @@ class ProgressDialogFragment : DialogFragment() {
         onCancelCallback = onCancel
     }
 
-    fun setCancelButton(labelResId: Int) {
-        cancelLabelResId = labelResId
-        isCancelButtonSet = true
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) {
             titleState.value = savedInstanceState.getString(STATE_TITLE).orEmpty()
             messageState.value = savedInstanceState.getString(STATE_MESSAGE).orEmpty()
-            isCancelButtonSet = savedInstanceState.getBoolean(STATE_IS_CANCEL_BUTTON_SET)
-            cancelLabelResId =
-                if (savedInstanceState.containsKey(STATE_CANCEL_LABEL_RES_ID)) {
-                    savedInstanceState.getInt(STATE_CANCEL_LABEL_RES_ID)
-                } else {
-                    null
-                }
         }
-        // Dialog should be non-dismissable if cancel button is present or if onCancelCallback is null
-        isCancelable = onCancelCallback != null && cancelLabelResId == null
+        // Dialog should be non-dismissable if onCancelCallback is null
+        isCancelable = onCancelCallback != null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_TITLE, title)
         outState.putString(STATE_MESSAGE, message)
-        outState.putBoolean(STATE_IS_CANCEL_BUTTON_SET, isCancelButtonSet)
-        cancelLabelResId?.let { outState.putInt(STATE_CANCEL_LABEL_RES_ID, it) }
     }
 
     override fun onCreateView(
@@ -122,9 +101,7 @@ class ProgressDialogFragment : DialogFragment() {
                         title = title,
                         message = message,
                         onCancel = onCancelCallback,
-                        cancelLabelResId = cancelLabelResId,
                         isCancelable = isCancelable,
-                        showCancelButton = isCancelButtonSet,
                         onDismiss = { dismissAllowingStateLoss() },
                     )
                 }
@@ -137,9 +114,7 @@ internal fun ProgressDialogContent(
     title: String,
     message: String,
     onCancel: (() -> Unit)?,
-    cancelLabelResId: Int?,
     isCancelable: Boolean,
-    showCancelButton: Boolean,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(onDismissRequest = {
@@ -163,19 +138,7 @@ internal fun ProgressDialogContent(
         if (message.isNotEmpty()) {
             Text(text = message)
         }
-    }, confirmButton = {}, dismissButton = {
-        if (onCancel != null && showCancelButton) {
-            val label =
-                cancelLabelResId?.let { stringResource(id = it) }
-                    ?: stringResource(id = R.string.dialog_cancel)
-            TextButton(onClick = {
-                onCancel.invoke()
-                onDismiss()
-            }) {
-                Text(text = label)
-            }
-        }
-    })
+    }, confirmButton = {})
 }
 
 @Preview(name = "Progress Dialog - Title and Message", heightDp = 400, widthDp = 500)
@@ -186,9 +149,7 @@ private fun ProgressDialogContentPreview() {
             title = "Importing...",
             message = "Please wait while the file is being imported.",
             onCancel = {},
-            cancelLabelResId = null,
             isCancelable = true,
-            showCancelButton = true,
             onDismiss = {},
         )
     }
@@ -202,9 +163,7 @@ private fun ProgressDialogContentMessageOnlyPreview() {
             title = "",
             message = "Syncing with AnkiWeb...",
             onCancel = null,
-            cancelLabelResId = null,
             isCancelable = false,
-            showCancelButton = false,
             onDismiss = {},
         )
     }
