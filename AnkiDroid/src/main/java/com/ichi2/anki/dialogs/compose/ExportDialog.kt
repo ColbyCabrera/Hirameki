@@ -23,9 +23,9 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +40,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.ichi2.anki.R
 import com.ichi2.anki.libanki.DeckNameId
+import com.ichi2.anki.ui.compose.components.ExpressiveTextFieldDefaults
 import kotlinx.parcelize.Parcelize
 
 // State holder classes for checkbox groups
@@ -293,7 +294,7 @@ fun DropdownSelector(
             expanded = expanded,
             onExpandedChange = { expanded = !expanded },
         ) {
-            OutlinedTextField(
+            TextField(
                 modifier =
                     Modifier
                         .fillMaxWidth()
@@ -302,7 +303,8 @@ fun DropdownSelector(
                 value = selectedOption,
                 onValueChange = {},
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                colors = ExposedDropdownMenuDefaults.textFieldColors(),
+                shape = ExpressiveTextFieldDefaults.shape,
+                colors = ExpressiveTextFieldDefaults.colorsOnContainer(),
             )
             ExposedDropdownMenu(
                 expanded = expanded,

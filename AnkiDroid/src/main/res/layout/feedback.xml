@@ -19,6 +19,8 @@
             android:id="@+id/etFeedbackText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@drawable/bg_crash_report_comment"
+            android:padding="16dp"
             android:gravity="top"
             android:hint="@string/feedback_default_text"
             android:minLines="2"

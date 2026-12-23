@@ -45,8 +45,6 @@ import com.ichi2.anki.utils.ext.dismissAllDialogFragments
 import com.ichi2.anki.utils.ext.setCompoundDrawablesRelativeWithIntrinsicBoundsKt
 import com.ichi2.anki.utils.ext.setFragmentResultListener
 import com.ichi2.anki.utils.ext.showDialogFragment
-import com.ichi2.ui.FixedEditText
-import com.ichi2.utils.customView
 import com.ichi2.utils.getInputField
 import com.ichi2.utils.input
 import com.ichi2.utils.negativeButton
@@ -68,7 +66,6 @@ class NoteTypeFieldEditor : AnkiActivity() {
     private val currentPos: Int
         get() = fieldsLabels.indexOf(selectedFieldName)
     private lateinit var fieldsListView: ListView
-    private var fieldNameInput: EditText? = null
 
     // Backing field for [notetype]. Not with _ because it's only allowed for public field.
     private var notetypeBackup: NotetypeJson? = null
@@ -208,18 +205,13 @@ class NoteTypeFieldEditor : AnkiActivity() {
      * Creates a dialog to create a field
      */
     private fun addFieldDialog() {
-        fieldNameInput =
-            FixedEditText(this).apply {
-                focusWithKeyboard()
-            }
-        fieldNameInput?.let { fieldNameInput ->
-            fieldNameInput.isSingleLine = true
-            MaterialAlertDialogBuilder(this).show {
-                customView(view = fieldNameInput, paddingStart = 64, paddingEnd = 64, paddingTop = 32)
+        MaterialAlertDialogBuilder(this)
+            .show {
+                setView(R.layout.dialog_generic_text_input)
                 title(R.string.model_field_editor_add)
                 positiveButton(R.string.dialog_ok) {
                     // Name is valid, now field is added
-                    val fieldName = uniqueName(fieldNameInput) ?: return@positiveButton
+                    val fieldName = uniqueName((it as AlertDialog).getInputField()) ?: return@positiveButton
                     try {
                         addField(fieldName, true)
                     } catch (e: ConfirmModSchemaException) {
@@ -230,9 +222,17 @@ class NoteTypeFieldEditor : AnkiActivity() {
                     initialize()
                 }
                 negativeButton(R.string.dialog_cancel)
-            }
-        }
+            }.showFieldNameInput()
     }
+
+    /** Names are validated by [uniqueName] on submission, which explains why a name is rejected */
+    private fun AlertDialog.showFieldNameInput(prefill: String? = null) =
+        input(
+            prefill = prefill,
+            allowEmpty = true,
+            displayKeyboard = true,
+            waitForPositiveButton = false,
+        ) { _, _ -> }
 
     /**
      * Adds a field with the given name
@@ -305,15 +305,12 @@ class NoteTypeFieldEditor : AnkiActivity() {
      * Processing time is constant
      */
     private fun renameFieldDialog() {
-        fieldNameInput = FixedEditText(this).apply { focusWithKeyboard() }
-        fieldNameInput?.let { fieldNameInput ->
-            fieldNameInput.isSingleLine = true
-            fieldNameInput.setText(fieldsLabels[currentPos])
-            fieldNameInput.setSelection(fieldNameInput.text!!.length)
-            MaterialAlertDialogBuilder(this).show {
-                customView(view = fieldNameInput, paddingStart = 64, paddingEnd = 64, paddingTop = 32)
+        MaterialAlertDialogBuilder(this)
+            .show {
+                setView(R.layout.dialog_generic_text_input)
                 title(R.string.model_field_editor_rename)
                 positiveButton(R.string.rename) {
+                    val fieldNameInput = (it as AlertDialog).getInputField()
                     if (uniqueName(fieldNameInput) == null) {
                         return@positiveButton
                     }
@@ -327,8 +324,7 @@ class NoteTypeFieldEditor : AnkiActivity() {
                     }
                 }
                 negativeButton(R.string.dialog_cancel)
-            }
-        }
+            }.showFieldNameInput(prefill = fieldsLabels[currentPos])
     }
 
     /**

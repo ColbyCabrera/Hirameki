@@ -39,7 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MaterialTheme.motionScheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import anki.scheduler.CardAnswer
 import com.ichi2.anki.R
+import com.ichi2.anki.ui.compose.components.ExpressiveTextFieldDefaults
 import com.ichi2.anki.ui.compose.theme.LocalAnkiColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -159,6 +160,7 @@ internal fun TypeInAnswerField(
     onShowAnswer: () -> Unit,
     modifier: Modifier = Modifier,
     showSubmitButton: Boolean = false,
+    colors: TextFieldColors = ExpressiveTextFieldDefaults.colors(),
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -209,17 +211,13 @@ internal fun TypeInAnswerField(
             modifier.border(
                 AnswerButtonsConstants.TextFieldBorderWidth,
                 if (isFocused) MaterialTheme.colorScheme.tertiary else Color.Transparent,
-                MaterialTheme.shapes.large,
+                ExpressiveTextFieldDefaults.shape,
             ),
-        shape = MaterialTheme.shapes.large,
+        shape = ExpressiveTextFieldDefaults.shape,
         interactionSource = interactionSource,
         readOnly = isAnswerShown,
         singleLine = true,
-        colors =
-            TextFieldDefaults.colors(
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-            ),
+        colors = colors,
         keyboardOptions =
             KeyboardOptions(
                 keyboardType = if (isNumber) KeyboardType.Decimal else KeyboardType.Unspecified,

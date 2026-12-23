@@ -47,19 +47,17 @@
 
     <com.google.android.material.textfield.TextInputLayout
         android:id="@+id/textInputLayout2"
-        style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="-16dp"
         android:layout_marginBottom="16dp"
         android:layout_marginEnd="12dp"
-        app:boxBackgroundColor="@color/text_input_background"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toEndOf="@+id/back_button"
-        app:layout_constraintTop_toTopOf="parent"
-        app:shapeAppearanceOverlay="?attr/shapeAppearanceCornerLarge">
+        app:layout_constraintTop_toTopOf="parent">
 
         <com.google.android.material.textfield.TextInputEditText
+            style="@style/Widget.Anki.TextInputEditText.Unlabeled"
             android:id="@+id/spoken_text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -67,7 +65,6 @@
             android:drawablePadding="4dp"
             android:inputType="text"
             android:maxLines="1"
-            android:padding="8dp"
             android:text="@string/tts_voices_default_text"
             />
     </com.google.android.material.textfield.TextInputLayout>

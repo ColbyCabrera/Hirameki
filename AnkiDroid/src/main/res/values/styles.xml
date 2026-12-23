@@ -234,6 +234,10 @@
         <item name="materialAlertDialogBodyTextStyle">@style/AnkiDroid.AlertDialog.Body.Text</item>
     </style>
 
+    <style name="ThemeOverlay.AnkiDroid.MaterialAlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="textInputStyle">@style/Widget.Anki.TextInputLayout.Expressive.OnContainer</item>
+    </style>
+
     <style name="ThemeOverlay.AnkiDroid.AlertDialog.FullScreen" parent="ThemeOverlay.AnkiDroid.AlertDialog">
         <item name="android:windowIsFloating">false</item>
         <item name="android:windowIsTranslucent">false</item>
@@ -252,6 +256,32 @@
     <style name="ShapeAppearance.Anki.ExpressiveCard" parent="ShapeAppearance.Material3.MediumComponent">
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">16dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Anki.ExpressiveTextField" parent="ShapeAppearance.Material3.MediumComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">16dp</item>
+    </style>
+
+    <!-- MDC-Android has no M3 Expressive text field: keep in sync with ExpressiveTextFieldDefaults -->
+    <style name="Widget.Anki.TextInputLayout.Expressive" parent="Widget.Material3.TextInputLayout.FilledBox">
+        <item name="boxBackgroundColor">?attr/colorSurfaceContainer</item>
+        <item name="boxStrokeWidth">0dp</item>
+        <item name="boxStrokeWidthFocused">0dp</item>
+        <item name="hintTextColor">?attr/colorOnSurfaceVariant</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Anki.ExpressiveTextField</item>
+        <item name="shapeAppearanceOverlay">@null</item>
+    </style>
+
+    <!-- For container-coloured backgrounds, such as a MaterialAlertDialogBuilder dialog -->
+    <style name="Widget.Anki.TextInputLayout.Expressive.OnContainer">
+        <item name="boxBackgroundColor">?attr/colorSurface</item>
+    </style>
+
+    <!-- The filled box reserves space for a label above the text: centre the text if there is no label -->
+    <style name="Widget.Anki.TextInputEditText.Unlabeled" parent="Widget.Material3.TextInputEditText.FilledBox">
+        <item name="android:paddingTop">17dp</item>
+        <item name="android:paddingBottom">17dp</item>
     </style>
 
     <style name="CardView.ViewerStyle" parent="Widget.Material3.CardView.Elevated">

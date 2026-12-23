@@ -23,6 +23,7 @@
         app:layout_constraintStart_toStartOf="parent" />
 
     <com.google.android.material.textfield.TextInputLayout
+        style="@style/Widget.Anki.TextInputLayout.Expressive.OnContainer"
         android:id="@+id/set_due_date_single_day_text"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
@@ -39,6 +40,7 @@
         >
 
         <com.google.android.material.textfield.TextInputEditText
+            style="@style/Widget.Anki.TextInputEditText.Unlabeled"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:inputType="number"
