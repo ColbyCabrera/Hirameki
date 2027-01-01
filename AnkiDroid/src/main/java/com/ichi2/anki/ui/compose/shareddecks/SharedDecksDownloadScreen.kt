@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -55,7 +56,7 @@ import com.ichi2.anki.R
 import com.ichi2.anki.ui.compose.components.AnkiTopAppBar
 import com.ichi2.anki.ui.compose.components.RoundedPolygonShape
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
-import com.ichi2.anki.ui.compose.theme.RobotoMono
+import com.ichi2.anki.ui.compose.theme.LocalMonospaceFontFamily
 import java.util.Locale
 
 /**
@@ -346,6 +347,7 @@ private fun DownloadProgressSection(
 
         val isHalted =
             state.status == DownloadStatus.Failed || state.status == DownloadStatus.WaitingForNetwork
+        val monoFontFamily = LocalMonospaceFontFamily.current
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text =
@@ -354,7 +356,7 @@ private fun DownloadProgressSection(
                         else -> stringResource(R.string.download_status_downloading)
                     },
                 style = MaterialTheme.typography.labelSmall,
-                fontFamily = RobotoMono,
+                fontFamily = monoFontFamily,
                 fontWeight = FontWeight.Bold,
                 color =
                     if (isHalted) {
@@ -375,7 +377,8 @@ private fun DownloadProgressSection(
                 }
             Text(
                 text = stringResource(R.string.percentage, progressText),
-                fontFamily = RobotoMono,
+                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                fontFamily = monoFontFamily,
                 fontSize = 64.sp,
                 fontWeight = FontWeight.Black,
                 lineHeight = 64.sp,
@@ -391,7 +394,7 @@ private fun DownloadProgressSection(
                         )
                     },
                 style = MaterialTheme.typography.labelSmall,
-                fontFamily = RobotoMono,
+                fontFamily = monoFontFamily,
                 color = if (isHalted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

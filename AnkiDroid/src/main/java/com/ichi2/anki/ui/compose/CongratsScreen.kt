@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -40,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ichi2.anki.R
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
-import com.ichi2.anki.ui.compose.theme.RobotoMono
+import com.ichi2.anki.ui.compose.theme.LocalMonospaceFontFamily
 import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.milliseconds
@@ -141,12 +142,13 @@ fun CongratsScreen(
                     val hours = TimeUnit.MILLISECONDS.toHours(remainingTime)
                     val minutes = TimeUnit.MILLISECONDS.toMinutes(remainingTime) % 60
                     val seconds = TimeUnit.MILLISECONDS.toSeconds(remainingTime) % 60
+                    val countdownFontFamily = LocalMonospaceFontFamily.current
 
                     Text(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         text = stringResource(R.string.next_review_in),
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        fontFamily = RobotoMono,
+                        fontFamily = countdownFontFamily,
                         fontSize = MaterialTheme.typography.displayMedium.fontSize,
                         lineHeight = MaterialTheme.typography.displayLarge.lineHeight,
                         fontWeight = FontWeight.SemiBold,
@@ -166,7 +168,8 @@ fun CongratsScreen(
                                     minutes,
                                     seconds,
                                 ),
-                            fontFamily = RobotoMono,
+                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                            fontFamily = countdownFontFamily,
                             fontSize = 70.sp,
                             fontWeight = FontWeight.SemiBold,
                             lineHeight = 70.sp,

@@ -17,6 +17,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +51,13 @@ fun appColorScheme(
     isNightMode: Boolean,
 ): ColorScheme = if (isNightMode) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
 
+/**
+ * Monospace UI font family for the current locale. Resolves to [Vazirmatn] when
+ * [ArabicScriptFont.appliesToUi] is active, because [RobotoMono] has no Arabic-script glyphs
+ * (neither letters nor localized Arabic-Indic / Persian digits).
+ */
+val LocalMonospaceFontFamily = staticCompositionLocalOf { RobotoMono }
+
 @Composable
 fun AnkiDroidTheme(
     harmonizeRatings: Boolean = true,
@@ -64,11 +72,18 @@ fun AnkiDroidTheme(
     val isPreview = LocalInspectionMode.current
     val configuration = LocalConfiguration.current
 
+    val useArabicScriptFont = !isPreview && ArabicScriptFont.appliesToUi(configuration)
     val typography =
-        if (!isPreview && ArabicScriptFont.appliesToUi(configuration)) {
+        if (useArabicScriptFont) {
             ArabicScriptTypography
         } else {
             AppTypography
+        }
+    val monospaceFontFamily =
+        if (useArabicScriptFont) {
+            Vazirmatn
+        } else {
+            RobotoMono
         }
 
     val ratingColors =
@@ -95,7 +110,10 @@ fun AnkiDroidTheme(
             )
         }
 
-    CompositionLocalProvider(LocalAnkiColors provides ankiColors) {
+    CompositionLocalProvider(
+        LocalAnkiColors provides ankiColors,
+        LocalMonospaceFontFamily provides monospaceFontFamily,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,
